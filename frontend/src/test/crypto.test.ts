@@ -51,7 +51,7 @@ describe('aes-256-gcm', () => {
   it('fails on 1-bit tamper (AEAD auth)', async () => {
     const key = generateRawKey();
     const { iv, ct } = await encryptWithRaw(key, new TextEncoder().encode('data'));
-    ct[0] ^= 0x01;
+    ct[0] = (ct[0] ?? 0) ^ 0x01;
     await expect(decryptWithRaw(key, iv, ct)).rejects.toThrow(TamperedCiphertext);
   });
 

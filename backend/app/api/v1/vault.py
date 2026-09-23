@@ -41,6 +41,8 @@ async def upload(
     request: Request,
     file: UploadFile,
     user_category: str = Form("Communication"),
+    auto_category: str = Form("Communication"),  # browser classifier result (ADR-007)
+    confidence: float = Form(0.0),
     wrapped_dek_b64: str = Form(...),
     iv_b64: str = Form(...),
     filename_ct_b64: str = Form(...),
@@ -51,6 +53,10 @@ async def upload(
 
     if user_category not in CATEGORIES:
         raise ApiError("VALIDATION_ERROR", f"user_category must be one of {CATEGORIES}")
+    if auto_category not in CATEGORIES:
+        raise ApiError("VALIDATION_ERROR", f"auto_category must be one of {CATEGORIES}")
+    if not 0.0 <= confidence <= 1.0:
+        raise ApiError("VALIDATION_ERROR", "confidence must be within 0..1")
     if not wrapped_dek_b64 or not iv_b64 or not filename_ct_b64 or not filename_iv_b64:
         raise ApiError("VALIDATION_ERROR", "wrapped_dek_b64, iv_b64, filename fields required")
 
@@ -73,13 +79,14 @@ async def upload(
 
     # Blob first, metadata second (T3.2: no metadata row for failed writes).
     blobs.put(object_key, ciphertext)
+    mismatch_flag = user_category != auto_category
     record = files.create(
         owner_id=user_id,
         object_key=object_key,
         category=user_category,
-        auto_category=user_category,  # browser classifier result; refined in T3.3/T3.4
-        confidence=0.8,
-        mismatch_flag=False,
+        auto_category=auto_category,
+        confidence=confidence,
+        mismatch_flag=mismatch_flag,
         size_bytes=len(ciphertext),
         filename_ct_b64=filename_ct_b64,
         filename_iv_b64=filename_iv_b64,

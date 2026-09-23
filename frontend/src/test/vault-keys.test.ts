@@ -13,8 +13,6 @@ import {
   unwrapDek,
   wrapDek,
 } from '../crypto/vault-keys';
-import { fromBase64, decryptWithRaw } from '../crypto/aes';
-import { LABELS } from '../crypto/labels';
 
 afterEach(() => lockVault());
 
@@ -94,7 +92,7 @@ describe('per-file DEK operations', () => {
     const { iv, ct } = await encryptFile(dek, payload, 'dat_01');
     const back = await decryptFile(dek, iv, ct, 'dat_01');
     expect(Array.from(back)).toEqual(Array.from(payload));
-    ct[5] ^= 1;
+    ct[5] = (ct[5] ?? 0) ^ 1;
     expect(() => decryptFile(dek, iv, ct, 'dat_01')).rejects.toThrow(TamperedCiphertext);
   });
 
