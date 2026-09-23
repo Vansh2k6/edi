@@ -1,0 +1,33 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px var(--space-3);
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid transparent;
+}
+
+.chip::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.chip-low      { color: var(--color-accent-ink); background: var(--color-accent-tint); }
+.chip-medium   { color: #7A5410; background: var(--color-risk-medium-tint); }
+.chip-high     { color: #8A3D12; background: var(--color-risk-high-tint); }
+.chip-critical { color: #8E1F2A; background: var(--color-risk-critical-tint); }
+
+.chip-status {
+  color: var(--color-ink-muted);
+  background: var(--color-canvas);
+  border-color: var(--color-border);
+}
+
+.chip-active   { color: var(--color-accent-ink); background: var(--color-accent-tint); }
+.chip-archived { color: var(--color-ink-faint); background: var(--color-surface); }
