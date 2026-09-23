@@ -1,0 +1,374 @@
+"""Auth endpoints (ARCHITECTURE §6.1) with ADR-005 scope discipline.
+
+Flow: register → verify-otp (issues onboarding JWT) → register-kek →
+register-recovery → recovery/confirm → mfa/enroll → mfa/verify → login →
+login/mfa (issues full JWT + refresh cookie) → authenticated routes.
+
+Deviations from the locked stack, all in-memory-mode only:
+- OTP is returned in the response as `dev_otp` (no SMTP yet — MailHog later).
+- TOTP secret is stored in the memory KV, not Vault-encrypted (ADR-004
+  applies at the production swap).
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import secrets
+from datetime import UTC, datetime
+
+import pyotp
+from fastapi import APIRouter, Depends, Request, Response
+
+from app.api.deps import extract_claims, require_onboarding, require_user
+from app.api.schemas import (
+    ChangePasswordIn,
+    ConfirmRecoveryIn,
+    LoginIn,
+    LoginMfaIn,
+    MfaVerifyEnrollIn,
+    RecoverVaultIn,
+    RegisterIn,
+    RegisterKekIn,
+    RegisterRecoveryIn,
+    VerifyOtpIn,
+)
+from app.core import config
+from app.core.envelope import envelope
+from app.core.errors import ApiError
+from app.core.ratelimit import limiter
+from app.core.security import (
+    constant_time_equals,
+    generate_otp,
+    hash_password,
+    issue_access_token,
+    issue_onboarding_token,
+    verify_password,
+)
+from app.store import kv_defaults
+from app.store.container import keys, kv, users
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+REFRESH_COOKIE = "vault_refresh"
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def rate_limit(request: Request, bucket: str) -> None:
+    limit, window = config.RATE_LIMITS[bucket]
+    if not limiter.allow(f"{bucket}:{client_ip(request)}", limit, window):
+        raise ApiError("RATE_LIMITED", "Too many requests — slow down")
+
+
+def _backup_code_hashes(codes: list[str]) -> list[str]:
+    return [hashlib.sha256(c.encode()).hexdigest() for c in codes]
+
+
+def _generate_backup_codes() -> list[str]:
+    return [f"{secrets.token_hex(4)}" for _ in range(10)]
+
+
+def _mfa_active(user_id: str, user: dict) -> bool:
+    """MFA is active only when status flipped AND an active secret exists
+    (pending enrollment secrets live under a different key)."""
+    return user.get("mfa_status") == "active" and kv.get(f"totp_active:{user_id}") is not None
+
+
+def onboarding_complete(user_id: str) -> bool:
+    """ADR-005: KEK ∧ recovery ∧ confirmed ∧ MFA active."""
+    user = users.get_user(user_id)
+    return bool(
+        user
+        and keys.get_kek_blob(user_id)
+        and keys.get_recovery_blob(user_id)
+        and keys.get_recovery_confirmed_at(user_id)
+        and _mfa_active(user_id, user)
+    )
+
+
+# --------------------------------------------------------------------------
+# Registration + OTP
+# --------------------------------------------------------------------------
+
+
+@router.post("/register", status_code=201)
+def register(body: RegisterIn, request: Request):
+    rate_limit(request, "register")
+    if users.get_user_by_email(body.email):
+        raise ApiError("ALREADY_EXISTS", "Email already registered")
+    user = users.create_user(
+        email=body.email.lower(),
+        name=body.name,
+        mobile=body.mobile,
+        password_hash=hash_password(body.password),
+        identity_status="pending",
+        mfa_status="none",
+        created_at=datetime.now(UTC).isoformat(),
+    )
+    otp = generate_otp()
+    kv.set(kv_defaults.otp_key(user["email"]), otp)  # TTL at Redis swap
+    # dev_otp: removed when SMTP/MailHog lands (see module docstring)
+    return envelope({"user_id": user["user_id"], "message": "OTP sent", "dev_otp": otp}, 201)
+
+
+@router.post("/verify-otp")
+def verify_otp(body: VerifyOtpIn, request: Request):
+    rate_limit(request, "verify_otp")
+    email = body.email.lower()
+    user = users.get_user_by_email(email)
+    if not user:
+        raise ApiError("NOT_FOUND", "Account not found")
+
+    lock_key = kv_defaults.lockout_key(email)
+    if kv.get(lock_key):
+        raise ApiError("FORBIDDEN", "Too many attempts — locked temporarily")
+
+    stored = kv.get(kv_defaults.otp_key(email))
+    if not stored or not constant_time_equals(stored, body.otp_code):
+        attempts = kv.incr(kv_defaults.otp_attempts_key(email))
+        if attempts >= config.OTP_MAX_ATTEMPTS:
+            kv.set(lock_key, "1")  # TTL at Redis swap
+            raise ApiError("FORBIDDEN", "Too many attempts — locked temporarily")
+        raise ApiError("TOKEN_INVALID", "Invalid or expired OTP")
+
+    kv.pop(kv_defaults.otp_key(email))
+    kv.pop(kv_defaults.otp_attempts_key(email))
+    users.update_user(user["user_id"], email_verified=True)
+    token = issue_onboarding_token(user["user_id"])
+    return envelope(
+        {
+            "verified": True,
+            "access_token": token,
+            "token_type": "bearer",
+            "scope": "onboarding",
+        }
+    )
+
+
+# --------------------------------------------------------------------------
+# Key registration (onboarding scope only) — ADR-002 Option A / ADR-003
+# --------------------------------------------------------------------------
+
+
+@router.post("/register-kek")
+def register_kek(body: RegisterKekIn, user_id: str = Depends(require_onboarding)):
+    # Server stores the opaque client-wrapped blob verbatim. It must never
+    # attempt to interpret, decrypt, or re-wrap it (I1/I2).
+    keys.set_kek_blob(user_id, body.wrapped_kek_b64, body.kdf_params)
+    return envelope({"kek_id": f"kek_{user_id}"})
+
+
+@router.post("/register-recovery")
+def register_recovery(body: RegisterRecoveryIn, user_id: str = Depends(require_onboarding)):
+    keys.set_recovery_blob(user_id, body.wrapped_kek_b64, body.iv_b64)
+    return envelope({"backup_id": f"rec_{user_id}"})
+
+
+@router.post("/recovery/confirm")
+def confirm_recovery(body: ConfirmRecoveryIn, user_id: str = Depends(require_onboarding)):
+    if not keys.get_recovery_blob(user_id):
+        raise ApiError("FORBIDDEN", "Register a recovery backup first")
+    keys.set_recovery_confirmed(user_id, body.confirmed_at)
+    return envelope({"confirmed": True})
+
+
+@router.get("/recovery-backup")
+def get_recovery_backup(user_id: str = Depends(require_onboarding)):
+    blob = keys.get_recovery_blob(user_id)
+    if not blob:
+        raise ApiError("NOT_FOUND", "No recovery backup registered")
+    return envelope(blob)
+
+
+@router.post("/recover-vault")
+def recover_vault(body: RecoverVaultIn, user_id: str = Depends(require_onboarding)):
+    """Passphrase reset: client re-wraps the KEK locally; server stores new
+    opaque blobs. DEKs are untouched (ADR-003)."""
+    if not keys.get_recovery_blob(user_id):
+        raise ApiError("FORBIDDEN", "No recovery backup registered")
+    keys.set_kek_blob(user_id, body.new_wrapped_kek_b64, body.new_kdf_params)
+    keys.set_recovery_blob(user_id, body.new_recovery_wrapped_b64, body.new_recovery_iv_b64)
+    keys.set_recovery_confirmed(user_id, datetime.now(UTC).isoformat())
+    return envelope({"recovered": True})
+
+
+# --------------------------------------------------------------------------
+# MFA (onboarding scope for enrollment; ADR-005: no user_id in bodies)
+# --------------------------------------------------------------------------
+
+
+@router.post("/mfa/enroll")
+def mfa_enroll(user_id: str = Depends(require_onboarding)):
+    secret = pyotp.random_base32()
+    kv.set(f"totp_secret:{user_id}", base64.b64encode(secret.encode()).decode())
+    users.update_user(user_id, mfa_status="pending")
+    uri = pyotp.totp.TOTP(secret).provisioning_uri(name="vault-user", issuer_name="PrivacyVault")
+    return envelope({"qr_uri": uri, "secret": secret, "issuer": "PrivacyVault"})
+
+
+@router.post("/mfa/verify")
+def mfa_verify(body: MfaVerifyEnrollIn, user_id: str = Depends(require_onboarding)):
+    raw = kv.get(f"totp_secret:{user_id}")
+    if not raw:
+        raise ApiError("FORBIDDEN", "Enroll first")
+    secret = base64.b64decode(raw).decode()
+    totp = pyotp.TOTP(secret)
+    if not totp.verify(body.totp_code, valid_window=1):
+        raise ApiError("TOKEN_INVALID", "Invalid TOTP code")
+    users.update_user(user_id, mfa_status="active")
+    kv.pop(f"totp_secret:{user_id}")
+    # Store active secret (production: Vault-encrypted per ADR-004)
+    kv.set(f"totp_active:{user_id}", base64.b64encode(secret.encode()).decode())
+    codes = _generate_backup_codes()
+    users.update_user(user_id, backup_code_hashes=_backup_code_hashes(codes))
+    return envelope({"backup_codes": codes})  # shown exactly once
+
+
+# --------------------------------------------------------------------------
+# Two-step login
+# --------------------------------------------------------------------------
+
+
+@router.post("/login")
+def login(body: LoginIn, request: Request):
+    rate_limit(request, "login")
+    email = body.email.lower()
+    if kv.get(kv_defaults.lockout_key(email)):
+        raise ApiError("FORBIDDEN", "Account temporarily locked — try later")
+
+    user = users.get_user_by_email(email)
+    if not user or not verify_password(body.password, user.get("password_hash", "")):
+        fails = kv.incr(kv_defaults.login_fail_key(email))
+        if fails >= config.LOGIN_LOCKOUT_THRESHOLD:
+            kv.set(kv_defaults.lockout_key(email), "1")
+            raise ApiError("FORBIDDEN", "Account locked after repeated failures")
+        raise ApiError("TOKEN_INVALID", "Invalid credentials")
+
+    kv.pop(kv_defaults.login_fail_key(email))
+    session_token = secrets.token_urlsafe(32)
+    kv.set(kv_defaults.mfa_session_key(session_token), user["user_id"])
+    return envelope({"mfa_required": True, "session_token": session_token})
+
+
+@router.post("/login/mfa")
+def login_mfa(body: LoginMfaIn, request: Request, response: Response):
+    rate_limit(request, "login_mfa")
+    uid = kv.pop(kv_defaults.mfa_session_key(body.session_token))
+    if not uid:
+        raise ApiError("TOKEN_INVALID", "MFA session expired — log in again")
+    user = users.get_user(uid)
+    if not user or not _mfa_active(uid, user):
+        raise ApiError("MFA_REQUIRED", "MFA enrollment incomplete")
+
+    ok = False
+    if body.totp_code:
+        secret = base64.b64decode(kv.get(f"totp_active:{uid}") or "").decode()
+        attempts = kv.incr(kv_defaults.totp_attempts_key(uid))
+        if attempts > config.OTP_MAX_ATTEMPTS:
+            raise ApiError("FORBIDDEN", "Too many TOTP attempts")
+        ok = pyotp.TOTP(secret).verify(body.totp_code, valid_window=1)
+    elif body.backup_code:
+        supplied = hashlib.sha256(body.backup_code.encode()).hexdigest()
+        hashes: list[str] = user.get("backup_code_hashes", [])
+        if supplied in hashes:
+            hashes.remove(supplied)  # single use
+            users.update_user(uid, backup_code_hashes=hashes)
+            ok = True
+    if not ok:
+        raise ApiError("TOKEN_INVALID", "Invalid MFA code")
+
+    access, _ = issue_access_token(uid, role=user.get("role", "user"))
+    refresh_raw = secrets.token_urlsafe(48)
+    refresh_hash = hashlib.sha256(refresh_raw.encode()).hexdigest()
+    kv.set(kv_defaults.refresh_key(refresh_hash), uid)
+    response.set_cookie(
+        REFRESH_COOKIE,
+        refresh_raw,
+        httponly=True,
+        samesite="strict",
+        secure=False,  # True behind TLS at production swap
+        max_age=int(config.REFRESH_TTL.total_seconds()),
+        path="/api/v1/auth",
+    )
+    return envelope(
+        {
+            "access_token": access,
+            "token_type": "bearer",
+            "expires_in": int(config.ACCESS_TTL.total_seconds()),
+            "user_id": uid,
+        }
+    )
+
+
+@router.post("/refresh")
+def refresh(request: Request, response: Response):
+    raw = request.cookies.get(REFRESH_COOKIE)
+    if not raw:
+        raise ApiError("TOKEN_INVALID", "Missing refresh cookie")
+    h = hashlib.sha256(raw.encode()).hexdigest()
+    uid = kv.pop(kv_defaults.refresh_key(h))
+    if not uid:
+        raise ApiError("TOKEN_INVALID", "Refresh token invalid or rotated")
+    # Rotation: old hash consumed above; issue a fresh pair.
+    user = users.get_user(uid)
+    access, _ = issue_access_token(uid, role=user.get("role", "user") if user else "user")
+    new_raw = secrets.token_urlsafe(48)
+    new_hash = hashlib.sha256(new_raw.encode()).hexdigest()
+    kv.set(kv_defaults.refresh_key(new_hash), uid)
+    response.set_cookie(
+        REFRESH_COOKIE,
+        new_raw,
+        httponly=True,
+        samesite="strict",
+        secure=False,
+        max_age=int(config.REFRESH_TTL.total_seconds()),
+        path="/api/v1/auth",
+    )
+    return envelope(
+        {"access_token": access, "expires_in": int(config.ACCESS_TTL.total_seconds())}
+    )
+
+
+@router.post("/logout")
+def logout(request: Request, response: Response, claims: dict = Depends(extract_claims)):
+    kv.set(kv_defaults.blacklist_key(claims["jti"]), "1")  # TTL at Redis swap
+    raw = request.cookies.get(REFRESH_COOKIE)
+    if raw:
+        h = hashlib.sha256(raw.encode()).hexdigest()
+        kv.pop(kv_defaults.refresh_key(h))
+    response.delete_cookie(REFRESH_COOKIE, path="/api/v1/auth")
+    return envelope({"logged_out": True})
+
+
+# --------------------------------------------------------------------------
+# Profile
+# --------------------------------------------------------------------------
+
+
+@router.get("/me")
+def me(user_id: str = Depends(require_user)):
+    user = users.get_user(user_id)
+    if not user:
+        raise ApiError("NOT_FOUND", "User not found")
+    return envelope(
+        {
+            "user_id": user["user_id"],
+            "email": user["email"],
+            "name": user.get("name"),
+            "mobile": user.get("mobile"),
+            "role": user.get("role", "user"),
+            "mfa_status": user.get("mfa_status"),
+            "onboarding_complete": onboarding_complete(user_id),
+        }
+    )
+
+
+@router.post("/password/change")
+def change_password(body: ChangePasswordIn, user_id: str = Depends(require_user)):
+    user = users.get_user(user_id)
+    if not user or not verify_password(body.old_password, user.get("password_hash", "")):
+        raise ApiError("TOKEN_INVALID", "Old password incorrect")
+    users.update_user(user_id, password_hash=hash_password(body.new_password))
+    return envelope({"changed": True})

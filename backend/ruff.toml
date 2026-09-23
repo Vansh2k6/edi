@@ -1,0 +1,17 @@
+# Lint config: correctness rules strict; style rules tuned for FastAPI idiom.
+line-length = 100
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "W", "B", "S", "N", "UP", "I", "TC"]
+ignore = [
+  "B008",    # FastAPI Depends() in defaults is the framework idiom
+  "TC001",   # runtime-resolved first-party types (store protocols)
+  "TC002",
+  "TC003",
+  "N817",    # HTTPBearer imported as `bearer` is deliberate
+  "S107",    # dev-only default secret; prod comes from env
+]
+
+[lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106", "E501"]  # asserts & test fixtures
