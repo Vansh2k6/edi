@@ -79,7 +79,8 @@ export function AmbientBackground({ intensity = 1 }: { intensity?: number }) {
 
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = mount;
-      renderer.setSize(w, h, false);
+      // updateStyle (default) keeps the canvas CSS-sized to its mount.
+      renderer.setSize(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     };

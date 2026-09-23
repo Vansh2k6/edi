@@ -41,8 +41,10 @@
 
 .riskbar-fill {
   height: 100%;
+  width: 100%;
   border-radius: 999px;
-  transition: width var(--duration) var(--ease-out);
+  transform-origin: left center;
+  transition: transform var(--duration) var(--ease-out);
 }
 
 .riskbar-low      { background: var(--color-risk-low); }
@@ -56,11 +58,22 @@
   text-align: right;
 }
 
+/* Grid children must be shrinkable below their content's min-width,
+   or wide tables blow out the mobile viewport. */
+.dash-grid > .card {
+  min-width: 0;
+}
+
 /* Recent files mini-table */
 .filelist {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: var(--text-sm);
+}
+
+.filelist .file-name {
+  overflow-wrap: break-word;
 }
 
 .filelist th {
@@ -85,6 +98,11 @@
 
 .filelist .file-name {
   font-weight: 500;
+}
+
+.filelist td:nth-child(2),
+.filelist th:nth-child(2) {
+  width: 18%;
 }
 
 .filelist .file-size,

@@ -14,7 +14,7 @@ export function RiskBars({ summary }: { summary: RiskSummary }) {
           <div className="riskbar-track">
             <div
               className={`riskbar-fill riskbar-${k}`}
-              style={{ width: `${(summary[k] / total) * 100}%` }}
+              style={{ transform: `scaleX(${summary[k] / total})` }}
             />
           </div>
           <span className="riskbar-count tnum">{summary[k]}</span>
