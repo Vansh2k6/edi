@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Form, Request, UploadFile
 
@@ -21,8 +21,7 @@ from app.core import config
 from app.core.envelope import envelope
 from app.core.errors import ApiError
 from app.core.ratelimit import limiter
-from app.store import kv_defaults
-from app.store.container import blobs, files, kv
+from app.store.container import blobs, files
 
 router = APIRouter(prefix="/vault", tags=["vault"])
 
@@ -34,7 +33,7 @@ def _rate(request: Request, bucket: str, user_id: str) -> None:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 @router.post("/upload", status_code=201)

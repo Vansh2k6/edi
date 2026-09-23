@@ -156,7 +156,6 @@ def test_sec02_wire_is_ciphertext_only(client: TestClient):
 
     # 1. blob store holds no plaintext
     from app.store.container import blobs
-    from app.store import container
     for obj in blobs._d.values():  # direct scan of the memory store
         assert secret not in obj
 
