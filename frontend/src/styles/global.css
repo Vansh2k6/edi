@@ -62,7 +62,7 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* Global reduced-motion: the 3D loop pause is handled in JS (AmbientBackground);
+/* Reduced-motion: the 3D loop pause is handled in JS (AmbientBackground);
    this kills all CSS transitions. */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -72,4 +72,11 @@ button {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+
+.page-title {
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  margin-bottom: var(--space-5);
 }

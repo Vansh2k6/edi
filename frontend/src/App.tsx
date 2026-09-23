@@ -1,4 +1,5 @@
 import { Route, Routes } from 'react-router-dom';
+import DashboardPage from './features/dashboard/DashboardPage';
 import AppShell from './shell/AppShell';
 
 function Placeholder({ title }: { title: string }) {
@@ -9,7 +10,7 @@ export default function App() {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route path="/vault" element={<Placeholder title="Vault Dashboard" />} />
+        <Route path="/vault" element={<DashboardPage />} />
         <Route path="/vault/files" element={<Placeholder title="Files" />} />
         <Route path="/sharing" element={<Placeholder title="Sharing" />} />
         <Route path="/consent" element={<Placeholder title="Consent" />} />
