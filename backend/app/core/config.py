@@ -44,3 +44,17 @@ ALLOWED_MIME_PREFIXES = ("image/", "text/", "application/pdf")
 # --- storage backend (in-memory now, Supabase later) ---
 BLOB_BACKEND = os.environ.get("VAULT_BLOB_BACKEND", "memory")
 DB_BACKEND = os.environ.get("VAULT_DB_BACKEND", "memory")
+
+
+class _Settings:
+    """Compat surface for the SQLAlchemy/async layer (app.core.db).
+    Memory = aiosqlite :memory: by default; Supabase/Postgres via DATABASE_URL."""
+
+    database_url = os.environ.get("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+
+    @property
+    def is_memory_db(self) -> bool:
+        return self.database_url.startswith("sqlite")
+
+
+settings = _Settings()

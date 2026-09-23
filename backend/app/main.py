@@ -34,4 +34,9 @@ async def handle_http_error(request: Request, exc: StarletteHTTPException):
 
 @app.get("/health")
 def health():
-    return envelope({"service": "privacy-vault-api", "state": "ok"})
+    return envelope({"app": "privacy-vault", "service": "privacy-vault-api", "state": "ok"})
+
+
+def create_app() -> FastAPI:
+    """Factory entry point (returns the configured singleton app)."""
+    return app
