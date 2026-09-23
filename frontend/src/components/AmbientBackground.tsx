@@ -16,11 +16,18 @@ export function AmbientBackground({ intensity = 1 }: { intensity?: number }) {
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    // Graceful degradation: no WebGL (jsdom, GPU-blocked browsers) → no 3D layer.
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    } catch {
+      return;
+    }
+
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
     camera.position.set(0, 0, 14);
 
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     mount.appendChild(renderer.domElement);
 
