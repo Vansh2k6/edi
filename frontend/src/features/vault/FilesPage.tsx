@@ -251,7 +251,10 @@ function UploadModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
                   : 'Uploading…'}
             </div>
             <div className="progress-track">
-              <div className="progress-fill" style={{ width: `${progress.percent}%` }} />
+              <div
+                className="progress-fill"
+                style={{ '--progress': progress.percent / 100 } as React.CSSProperties}
+              />
             </div>
           </div>
         )}

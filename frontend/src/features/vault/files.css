@@ -171,8 +171,11 @@
 
 .progress-fill {
   height: 100%;
+  width: 100%;
   background: var(--color-accent);
-  transition: width var(--duration) var(--ease-out);
+  transform-origin: left;
+  transform: scaleX(var(--progress, 1));
+  transition: transform var(--duration) var(--ease-out);
 }
 
 .modal-actions {
