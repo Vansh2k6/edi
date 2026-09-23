@@ -1,5 +1,5 @@
 /** Auth API client (Phase 1 endpoints). Access token lives in module memory
- *  ONLY (invariant I4) — never localStorage/sessionStorage/cookies. */
+ *  ONLY (invariant I4) — never in browser web storage or cookies. */
 
 const API = '/api/v1/auth';
 
@@ -57,7 +57,7 @@ export function verifyOtp(email: string, otpCode: string) {
   }).then((d) => {
     // Onboarding-scope token (ADR-005): stored as the active bearer until the
     // full token replaces it at login/mfa.
-    setAuth({ userId: null, accessToken: d.access_token });
+    setAuth({ userId: '', accessToken: d.access_token });
     return d;
   });
 }
