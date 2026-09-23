@@ -53,11 +53,11 @@
 
 ## Phase 2 — Client crypto core and onboarding UI
 
-- [ ] **T2.1 `/src/crypto` library** · P0 · L · deps T0.5 · [ADR-002, ADR-003, ADR-017]
+- [x] **T2.1 `/src/crypto` library** · P0 · L · deps T0.5 · [ADR-002, ADR-003, ADR-017]
   - AC: framework-agnostic TS: Argon2id KDF, HKDF with labelled domains, AES-256-GCM encrypt/decrypt/wrap/unwrap with AAD, DEK generation, SHA-256, Base58 with checksum. Tests: known-answer vectors; round trip; 1-bit tamper → failure; wrong key → failure; 10,000 encryptions → all IVs unique; typed errors (`WrongPassphrase`, `TamperedCiphertext`, `ChecksumMismatch`). Coverage ≥ 95% for this folder.
 - [ ] **T2.2 Argon2id benchmark + parameter selection** · P0 · S · deps T2.1 · [ADR-015]
   - AC: measured on a desktop and a mid-range phone; params chosen for ~0.5–1 s; stored as versioned `kdf_params`; library choice recorded (argon2-browser vs hash-wasm).
-- [ ] **T2.3 Key hierarchy + in-memory key holder** · P0 · M · deps T2.1 · [ADR-002, ADR-003]
+- [x] **T2.3 Key hierarchy + in-memory key holder** · P0 · M · deps T2.1 · [ADR-002, ADR-003]
   - AC: onboarding creates random KEK; PWK wraps it; Recovery Key wraps a backup; unwrap on login; KEK held only in a module-scoped non-extractable `CryptoKey` where possible; cleared on logout and tab close; static test/grep asserts no use of `localStorage`, `sessionStorage`, or Zustand `persist` in auth/key code.
 - [ ] **T2.4 Key endpoints (backend)** · P0 · M · deps T1.6, T2.3 · [ADR-002, ADR-003, ADR-004]
   - AC: `GET /wrapping-key` only if the Vault pepper-wrap option is kept; `POST /register-kek`, `/register-recovery`, `GET /recovery-backup`, `POST /recover-vault` store/return **opaque blobs** and never attempt to interpret them; `recovery_confirmed_at` endpoint; audit events emitted. Test asserts no backend code path can produce plaintext KEK.
@@ -76,19 +76,19 @@
 
 - [ ] **T3.1 MinIO setup** · P0 · S · deps T0.5 · [ADR-012]
   - AC: private bucket; **versioning off, no Object Lock**; key scheme `{subject_ref}/{uuid}`; app credentials least-privilege; write-once policy in code (no overwrite path).
-- [ ] **T3.2 Upload endpoint** · P0 · L · deps T1.6, T3.1, T1.1 · [ADR-006, ADR-017] · SEC-02
+- [x] **T3.2 Upload endpoint** · P0 · L · deps T1.6, T3.1, T1.1 · [ADR-006, ADR-017] · SEC-02
   - AC: streaming multipart, ≤ 50 MB enforced at Nginx **and** app (`413 FILE_TOO_LARGE`); server SHA-256 of received bytes must equal client `checksum` else reject; blob written **before** metadata row; on failure no metadata row; stores encrypted filename fields; category from user; classification result stored; audit event via outbox; rate limit 20/min/user. mitmproxy test shows only ciphertext.
-- [ ] **T3.3 Client upload pipeline** · P0 · L · deps T2.3, T3.2 · [ADR-007, ADR-017]
+- [x] **T3.3 Client upload pipeline** · P0 · L · deps T2.3, T3.2 · [ADR-007, ADR-017]
   - AC: validate size + MIME → classify locally → generate DEK → encrypt (in Web Worker, progress) → SHA-256 of ciphertext → wrap DEK (AAD per ADR-017) → encrypt filename with DEK → upload. Mismatch banner shows "Keep mine / Use suggestion".
-- [ ] **T3.4 Browser-side classifier** · P0 · M · deps T2.1 · [ADR-007]
+- [x] **T3.4 Browser-side classifier** · P0 · M · deps T2.1 · [ADR-007]
   - AC: magic-byte MIME sniff; filename rules; Aadhaar (with Verhoeff), PAN, IFSC, account-number regex detectors on text-extractable files; returns `{auto_category, confidence}`; unit tests with positive and negative fixtures; no network calls.
-- [ ] **T3.5 Files list/detail/stats/categories/classification-override endpoints** · P0 · M · deps T3.2
+- [x] **T3.5 Files list/detail/stats/categories/classification-override endpoints** · P0 · M · deps T3.2
   - AC: ARCH §6.2 endpoints with pagination, filters, ownership scoping; list returns wrapped DEK + IV + filename ciphertext; category seed data with sensitivity + default retention (§20.1); `PATCH classification` triggers re-score (T6.2).
-- [ ] **T3.6 Download flow** · P0 · M · deps T3.5, T2.3 · [ADR-017]
+- [x] **T3.6 Download flow** · P0 · M · deps T3.5, T2.3 · [ADR-017]
   - AC: endpoint returns ciphertext + wrapped DEK + IV + checksum; client verifies **ciphertext** checksum, unwraps DEK, decrypts, saves; tampered blob → `ChecksumMismatch`/`TamperedCiphertext` shown; 30/min/user limit; audit event.
 - [ ] **T3.7 ClamAV best-effort integration** · P2 · S · deps T3.2 · [ADR-007]
   - AC: Celery task scans blob on receipt; result stored as `scan_status`; UI label "Not a malware guarantee". Skippable for the demo.
-- [ ] **T3.8 Vault UI** · P0 · L · deps T3.3–T3.6
+- [~] **T3.8 Vault UI** · P0 · L · deps T3.3–T3.6
   - AC: `/vault` dashboard (stats, recent files, category tabs, alerts bell), `/vault/files` (client-side filename search, sort, pagination, per-row actions), upload modal, `/vault/files/{id}` detail. Filenames decrypted client-side.
 
 ---
@@ -208,6 +208,13 @@
 ## Design scaffold (T0.5-frontend subset)
 
 - [x] Design-system scaffold per CONTEXT/DESIGN.md — tokens, primitives, shell, dashboard, ceremony (see CONTEXT/plans/2026-09-23-design-system-scaffold.md)
+
+## Phases 1–3 implementation record (in-memory mode, Supabase swap later)
+
+- [x] Phase 1 backend: FastAPI app, envelope/errors/redaction, `/health`; in-memory store seam (`store/base.py` protocols + `memory.py` + `container.py` — Supabase migration = new protocol impls + config flags, zero call-site changes); register + OTP (`dev_otp` until SMTP) + onboarding-scope JWT + guards; 2-step login, refresh rotation (httpOnly cookie), logout blacklist; TOTP MFA + backup codes; rate limiter. ADR-002 **Option A** / ADR-003 recommendation implemented provisionally (statuses stay OPEN for human confirmation).
+- [x] Phase 2 crypto: `src/crypto` (AES-256-GCM + AAD, HKDF labels, Argon2id→PWK via hash-wasm, base58check recovery key, RFC 6238 TOTP verified against official vectors, typed errors); key hierarchy holder (memory-only, I4); `/vault/keys` + register-kek/recovery/recover-vault with client-generated salt; ceremony + dashboard UI from the design scaffold; auth API client + unlock bridge.
+- [x] Phase 3 vault: upload endpoint (server SHA-256 == client ciphertext checksum, blob-before-metadata, classification stored), files list/detail/download/categories/stats/override; SEC-02 wire test backend (blob + payload scan) and client mirror (no plaintext substring reconstructible from wire log); browser classifier (Verhoeff fixed to standard composition); Files browser UI with upload modal + decrypt-on-demand download. Known deviations from locked stack: in-memory stores (per user decision), no Web Worker offload yet, risk scores provisional until T6.2, T3.8 partially complete (detail page + client-side search pending).
+- Gates at record time: ruff clean · 22 backend tests · eslint + tsc clean · 69 frontend tests · vite build clean · impeccable detector clean.
 
 ## MVP cut line (ADR-018)
 
