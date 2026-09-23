@@ -21,9 +21,25 @@ from app.core import config
 from app.core.envelope import envelope
 from app.core.errors import ApiError
 from app.core.ratelimit import limiter
-from app.store.container import blobs, files
+from app.store.container import blobs, files, keys
 
 router = APIRouter(prefix="/vault", tags=["vault"])
+
+
+@router.get("/keys")
+def get_keys(user_id: str = Depends(require_user)):
+    """Opaque wrapped-KEK blobs for client-side unlock (ADR-002 Option A).
+    The server cannot interpret these — it never sees the KEK or passphrase."""
+    blob = keys.get_kek_blob(user_id)
+    if not blob:
+        raise ApiError("NOT_FOUND", "Vault not initialized")
+    return envelope(
+        {
+            "wrapped_kek_b64": blob["wrapped_kek_b64"],
+            "salt_b64": blob["salt_b64"],
+            "kdf_params": blob["kdf_params"],
+        }
+    )
 
 
 def _rate(request: Request, bucket: str, user_id: str) -> None:

@@ -146,6 +146,18 @@ def test_classification_override_sets_mismatch(client: TestClient):
     assert r.json()["data"]["mismatch_flag"] is True
 
 
+def test_vault_keys_roundtrip(client: TestClient):
+    """Client-registered wrapped-KEK blobs come back verbatim at unlock time.
+    The server stores and serves opaque bytes — never plaintext keys (I1/I2)."""
+    ctx = full_onboard(client, "keyblob@example.com")
+    r = client.get("/api/v1/vault/keys", headers=_auth(ctx))
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert {"wrapped_kek_b64", "salt_b64", "kdf_params"} <= set(data)
+    assert data["kdf_params"]["m"] == 65536
+    assert r.headers["content-type"].startswith("application/json")
+
+
 def test_sec02_wire_is_ciphertext_only(client: TestClient):
     """SEC-02 (backend half): the plaintext never appears in any stored or
     served byte sequence. We scan every blob and every API payload."""

@@ -84,11 +84,16 @@ class MemoryKeyStore(KeyStore):
         self._recovery_confirmed: dict[str, str] = {}
         self._lock = threading.Lock()
 
-    def set_kek_blob(self, user_id: str, wrapped_kek_b64: str, kdf_params: dict) -> None:
+    def set_kek_blob(
+        self, user_id: str, wrapped_kek_b64: str, kdf_params: dict, salt_b64: str = ""
+    ) -> None:
         with self._lock:
             self._keks[user_id] = {
                 "wrapped_kek_b64": wrapped_kek_b64,
                 "kdf_params": kdf_params,
+                # Client-generated Argon2id salt (not secret, ADR-003); stored
+                # verbatim so unlock derives the same PWK.
+                "salt_b64": salt_b64,
             }
 
     def get_kek_blob(self, user_id: str) -> dict | None:

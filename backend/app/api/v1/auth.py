@@ -156,7 +156,7 @@ def verify_otp(body: VerifyOtpIn, request: Request):
 def register_kek(body: RegisterKekIn, user_id: str = Depends(require_onboarding)):
     # Server stores the opaque client-wrapped blob verbatim. It must never
     # attempt to interpret, decrypt, or re-wrap it (I1/I2).
-    keys.set_kek_blob(user_id, body.wrapped_kek_b64, body.kdf_params)
+    keys.set_kek_blob(user_id, body.wrapped_kek_b64, body.kdf_params, body.salt_b64)
     return envelope({"kek_id": f"kek_{user_id}"})
 
 
@@ -188,7 +188,7 @@ def recover_vault(body: RecoverVaultIn, user_id: str = Depends(require_onboardin
     opaque blobs. DEKs are untouched (ADR-003)."""
     if not keys.get_recovery_blob(user_id):
         raise ApiError("FORBIDDEN", "No recovery backup registered")
-    keys.set_kek_blob(user_id, body.new_wrapped_kek_b64, body.new_kdf_params)
+    keys.set_kek_blob(user_id, body.new_wrapped_kek_b64, body.new_kdf_params, body.new_salt_b64)
     keys.set_recovery_blob(user_id, body.new_recovery_wrapped_b64, body.new_recovery_iv_b64)
     keys.set_recovery_confirmed(user_id, datetime.now(UTC).isoformat())
     return envelope({"recovered": True})

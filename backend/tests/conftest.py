@@ -12,14 +12,18 @@ from fastapi.testclient import TestClient
 def fresh_app(monkeypatch):
     """Reload the full app chain with pristine in-memory stores.
 
-    Order matters: container → deps → auth → v1 → main, so every module
-    rebinds to the fresh store instances. The rate limiter is reset too.
+    Order matters: container → deps → routers (auth, vault) → v1 → main,
+    so every module rebinds to the fresh store instances. Every router
+    module that imports `container` at module scope MUST be reloaded, or it
+    silently keeps stale stores from the previous test. The rate limiter is
+    reset too.
     """
     monkeypatch.setenv("VAULT_DB_BACKEND", "memory")
     monkeypatch.setenv("VAULT_BLOB_BACKEND", "memory")
     import app.api.deps as deps
     import app.api.v1 as v1
     import app.api.v1.auth as auth
+    import app.api.v1.vault as vault
     import app.main as main
     import app.store.container as container
     from app.core.ratelimit import limiter
@@ -27,6 +31,7 @@ def fresh_app(monkeypatch):
     importlib.reload(container)
     importlib.reload(deps)
     importlib.reload(auth)
+    importlib.reload(vault)
     importlib.reload(v1)
     importlib.reload(main)
     limiter.reset()
@@ -84,8 +89,9 @@ def full_onboard(client: TestClient, email="alice@example.com") -> dict:
     ctx = register_and_verify(client, email)
     h = {"Authorization": f"Bearer {ctx['onboarding_token']}"}
     wrapped = base64.b64encode(secrets.token_bytes(48)).decode()
+    salt = base64.b64encode(secrets.token_bytes(16)).decode()
     assert client.post("/api/v1/auth/register-kek", headers=h,
-                       json={"wrapped_kek_b64": wrapped, "kdf_params": {"m": 65536, "t": 3, "p": 1}}).status_code == 200
+                       json={"wrapped_kek_b64": wrapped, "kdf_params": {"m": 65536, "t": 3, "p": 1}, "salt_b64": salt}).status_code == 200
     assert client.post("/api/v1/auth/register-recovery", headers=h,
                        json={"wrapped_kek_b64": wrapped, "iv_b64": base64.b64encode(secrets.token_bytes(12)).decode()}).status_code == 200
     assert client.post("/api/v1/auth/recovery/confirm", headers=h,

@@ -57,7 +57,15 @@ def test_onboarding_guards(fresh_app, client: TestClient):
 
     # onboarding token CAN access onboarding endpoints
     wrapped = base64.b64encode(secrets.token_bytes(48)).decode()
-    r = c.post("/api/v1/auth/register-kek", headers=onb, json={"wrapped_kek_b64": wrapped})
+    r = c.post(
+        "/api/v1/auth/register-kek",
+        headers=onb,
+        json={
+            "wrapped_kek_b64": wrapped,
+            "kdf_params": {"m": 65536, "t": 3, "p": 1},
+            "salt_b64": base64.b64encode(secrets.token_bytes(16)).decode(),
+        },
+    )
     assert r.status_code == 200
 
     # onboarding token CANNOT access full-scope endpoints (ADR-005)

@@ -46,6 +46,9 @@ class RegisterKekIn(BaseModel):
 
     wrapped_kek_b64: str = Field(min_length=16, max_length=8192)
     kdf_params: dict = Field(default_factory=dict)
+    # Client-generated Argon2id salt — not secret (ADR-003), needed verbatim
+    # at unlock. Opaque to the server.
+    salt_b64: str = Field(min_length=8, max_length=64)
 
 
 class RegisterRecoveryIn(BaseModel):
@@ -60,6 +63,7 @@ class RecoverVaultIn(BaseModel):
 
     new_wrapped_kek_b64: str = Field(min_length=16, max_length=8192)
     new_kdf_params: dict = Field(default_factory=dict)
+    new_salt_b64: str = Field(min_length=8, max_length=64)
     new_recovery_wrapped_b64: str = Field(min_length=16, max_length=8192)
     new_recovery_iv_b64: str = Field(min_length=8, max_length=64)
 

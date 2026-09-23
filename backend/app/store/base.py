@@ -38,7 +38,9 @@ class KeyStore(Protocol):
     """Opaque wrapped-key blobs ONLY. No method here can ever see or
     produce a plaintext KEK/DEK (ADR-002 Option A, invariant I1/I2)."""
 
-    def set_kek_blob(self, user_id: str, wrapped_kek_b64: str, kdf_params: dict) -> None: ...
+    def set_kek_blob(
+        self, user_id: str, wrapped_kek_b64: str, kdf_params: dict, salt_b64: str = ""
+    ) -> None: ...
 
     def get_kek_blob(self, user_id: str) -> dict | None: ...
 
