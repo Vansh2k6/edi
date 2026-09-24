@@ -65,12 +65,6 @@ def issue_access_token(user_id: str, role: str = "user") -> tuple[str, str]:
     return _issue(user_id, scope="full", mfa_verified=True, ttl=config.ACCESS_TTL, role=role)
 
 
-def issue_refresh_token(user_id: str) -> tuple[str, str]:
-    # Opaque random refresh token; we store its SHA-256 (hashed at rest) keyed by jti.
-    raw = secrets.token_urlsafe(48)
-    return raw, raw
-
-
 def decode_token(token: str) -> dict[str, Any]:
     try:
         payload = pyjwt.decode(

@@ -16,6 +16,7 @@ import {
   decryptFilename,
 } from '../../crypto/vault-keys';
 import { fromBase64, sha256HexSafe, toBase64 } from './wire';
+import { ChecksumMismatch } from '../../crypto/errors';
 import { classifyFile } from '../../crypto/classifier';
 import type { DataCategory } from '../mocks/types';
 
@@ -115,7 +116,7 @@ export async function downloadAndDecrypt(dataId: string): Promise<DownloadResult
   const ct = fromBase64(d.ciphertext_b64);
   const actual = await sha256HexSafe(ct);
   if (actual !== d.checksum_sha256) {
-    throw new ChecksumMismatchError('Ciphertext checksum mismatch — blob tampered or corrupted');
+    throw new ChecksumMismatch('Ciphertext checksum mismatch — blob tampered or corrupted');
   }
 
   const dek = await unwrapDek({ wrapped_dek_b64: d.wrapped_dek_b64 }, dataId);
@@ -175,7 +176,5 @@ function getAccessToken(): string {
   if (!accessToken) throw new Error('Not signed in');
   return accessToken;
 }
-
-export class ChecksumMismatchError extends Error {}
 
 export { classifyFile };
