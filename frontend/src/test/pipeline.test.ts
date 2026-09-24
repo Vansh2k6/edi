@@ -13,22 +13,47 @@ import {
   unwrapDek,
   wrapDek,
 } from '../crypto/vault-keys';
-import { setAccessToken, uploadFile } from '../features/vault/upload-pipeline';
+import {
+  downloadAndDecrypt,
+  listFilesDecrypted,
+  setAccessToken,
+  uploadFile,
+} from '../features/vault/upload-pipeline';
+import { sha256HexSafe } from '../features/vault/wire';
 
 afterEach(() => lockVault());
 
 const enc = new TextEncoder();
 
-/** Full client pipeline against an in-memory mock of the vault endpoints. */
+/** Full client pipeline against an in-memory mock of the vault endpoints.
+ *  Mirrors the REAL backend contract: upload REQUIRES the client-minted
+ *  data_id (dat_ + 16 lowercase hex) and ADOPTS it as the canonical record
+ *  key (bug-hunt H1 regression guard). */
 function makeMockServer() {
   const wireLog: { url: string; init: RequestInit }[] = [];
+  const uploads: {
+    dataId: string;
+    ct: Uint8Array;
+    ivB64: string;
+    wrappedDekB64: string;
+    filenameCtB64: string;
+    filenameIvB64: string;
+    checksum: string;
+  }[] = [];
   const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
     const u = String(url);
     wireLog.push({ url: u, init: init ?? {} });
+    const path = u.split('?')[0] ?? u;
 
-    if (u.endsWith('/vault/upload')) {
-      // Backend SEC-02 mirror: form must carry ciphertext + wrapped blobs.
+    if (path.endsWith('/vault/upload')) {
       const form = init!.body as FormData;
+      const dataId = String(form.get('data_id'));
+      if (!/^dat_[0-9a-f]{16}$/.test(dataId)) {
+        return new Response(
+          JSON.stringify({ ok: false, error: { code: 'VALIDATION_ERROR', message: 'data_id must match dat_ + 16 lowercase hex chars' } }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       const blob = form.get('file') as Blob & { arrayBuffer?: () => Promise<ArrayBuffer> };
       const ivB64 = String(form.get('iv_b64'));
       expect(ivB64.length).toBeGreaterThan(0);
@@ -41,24 +66,72 @@ function makeMockServer() {
             fr.onerror = () => reject(fr.error);
             fr.readAsArrayBuffer(blob);
           });
+      uploads.push({
+        dataId,
+        ct,
+        ivB64,
+        wrappedDekB64: String(form.get('wrapped_dek_b64')),
+        filenameCtB64: String(form.get('filename_ct_b64')),
+        filenameIvB64: String(form.get('filename_iv_b64')),
+        checksum: await sha256HexSafe(ct),
+      });
+      return new Response(
+        JSON.stringify({ ok: true, data: { data_id: dataId, auto_category: 'Identity', mismatch_flag: false } }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (path.endsWith('/vault/files') && (init?.method ?? 'GET') === 'GET') {
       return new Response(
         JSON.stringify({
           ok: true,
           data: {
-            data_id: 'srv_123',
-            auto_category: 'Identity',
-            mismatch_flag: false,
-            // Echo what the server would store for the download test.
-            stored_ct_hex: Array.from(ct, (b) => b.toString(16).padStart(2, '0')).join(''),
-            stored_iv_b64: ivB64,
+            files: uploads.map((up) => ({
+              data_id: up.dataId,
+              filename_ct_b64: up.filenameCtB64,
+              filename_iv_b64: up.filenameIvB64,
+              wrapped_dek_b64: up.wrappedDekB64,
+              iv_b64: up.ivB64,
+              category: 'Identity',
+              size_bytes: up.ct.length,
+              risk_score: 40,
+              status: 'active',
+              uploaded_at: new Date().toISOString(),
+            })),
+            total: uploads.length,
+            page: 1,
           },
         }),
-        { status: 201, headers: { 'Content-Type': 'application/json' } },
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    const dlMatch = /\/vault\/files\/([^/]+)\/download$/.exec(path);
+    if (dlMatch) {
+      const up = uploads.find((x) => x.dataId === dlMatch[1]);
+      if (!up) {
+        return new Response(
+          JSON.stringify({ ok: false, error: { code: 'NOT_FOUND', message: 'File not found' } }),
+          { status: 404, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          data: {
+            data_id: up.dataId,
+            ciphertext_b64: btoa(String.fromCharCode(...up.ct)),
+            wrapped_dek_b64: up.wrappedDekB64,
+            iv_b64: up.ivB64,
+            checksum_sha256: up.checksum,
+            filename_ct_b64: up.filenameCtB64,
+            filename_iv_b64: up.filenameIvB64,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     }
     throw new Error(`unexpected fetch ${u}`);
   });
-  return { fetchMock, wireLog };
+  return { fetchMock, wireLog, uploads };
 }
 
 describe('client pipeline integration (SEC-02 mirrored client-side)', () => {
@@ -72,7 +145,7 @@ describe('client pipeline integration (SEC-02 mirrored client-side)', () => {
   }
 
   it('classify → encrypt → upload sends NO plaintext on the wire', async () => {
-    const { fetchMock, wireLog } = makeMockServer();
+    const { fetchMock, wireLog, uploads } = makeMockServer();
     vi.stubGlobal('fetch', fetchMock);
     setAccessToken('test-token');
 
@@ -88,7 +161,10 @@ describe('client pipeline integration (SEC-02 mirrored client-side)', () => {
     const file = makeFile(enc.encode(secret), 'pan_note.txt');
 
     const result = await uploadFile(file, 'Identity');
-    expect(result.data_id).toBe('srv_123');
+    // H1 guard: the wire carries the client-minted id and the mock (like the
+    // real backend) adopts it as the canonical record key.
+    expect(result.data_id).toMatch(/^dat_[0-9a-f]{16}$/);
+    expect(result.data_id).toBe(uploads[0]?.dataId);
 
     // SEC-02: reconstruct every wire byte from the log; no substring of the
     // plaintext may appear in it.
@@ -106,6 +182,35 @@ describe('client pipeline integration (SEC-02 mirrored client-side)', () => {
     for (const needle of ['aadhaar', 'abcd', 'pan abcde', 'medical note', 'pan_note']) {
       expect(wireText).not.toContain(needle);
     }
+    vi.unstubAllGlobals();
+  });
+
+  it('H1: upload → download round trip decrypts through the ADOPTED data_id', async () => {
+    const { fetchMock } = makeMockServer();
+    vi.stubGlobal('fetch', fetchMock);
+    setAccessToken('test-token');
+
+    const { blobs } = await setupVault('h1 passphrase');
+    await unlockWithPassphrase('h1 passphrase', {
+      wrapped_kek_b64: blobs.wrapped_kek_b64,
+      salt_b64: blobs.salt_b64,
+      kdf_params: blobs.kdf_params,
+    });
+
+    const secret = 'H1 regression: AAD must bind to the adopted id';
+    const file = makeFile(enc.encode(secret), 'h1_note.txt');
+    const up = await uploadFile(file, 'Communication');
+
+    // Without the fix the server's substitute id made every unwrap fail GCM
+    // auth — downloadAndDecrypt would throw instead of returning plaintext.
+    const dl = await downloadAndDecrypt(up.data_id);
+    expect(new TextDecoder().decode(dl.bytes)).toBe(secret);
+    expect(dl.filename).toBe('h1_note.txt');
+
+    const rows = await listFilesDecrypted();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.data_id).toBe(up.data_id);
+    expect(rows[0]?.filename).toBe('h1_note.txt');
     vi.unstubAllGlobals();
   });
 

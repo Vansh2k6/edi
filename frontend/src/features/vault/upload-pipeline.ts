@@ -21,6 +21,15 @@ import type { DataCategory } from '../mocks/types';
 
 const API = '/api/v1';
 
+/** Mint a data_id matching the server contract (dat_ + 16 lowercase hex
+ *  chars): 8 random bytes, the same collision space as the backend's own
+ *  generator. The id must exist BEFORE encryption because file, DEK-wrap,
+ *  and filename AAD all bind to it (ADR-017). Exported for tests. */
+export function mintDataId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return `dat_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
 export interface UploadContext {
   dataId: string; // client-generated id used for AAD binding
   category: DataCategory;
@@ -50,8 +59,11 @@ export async function uploadFile(
   const mismatch = classification.auto_category !== chosenCategory;
 
   onProgress?.({ phase: 'encrypting', percent: 25 });
-  // data_id is client-minted for AAD binding; server returns its own mapping id.
-  const localId = crypto.randomUUID();
+  // Client mints data_id BEFORE encrypting: ciphertext, wrapped-DEK, and
+  // filename AAD all bind to it (ADR-017). The server adopts this id as the
+  // canonical record key — a server-minted substitute would break every
+  // later unwrap/decrypt (GCM auth failure).
+  const localId = mintDataId();
   const dek = await generateFileDek();
   const { iv, ct } = await encryptFile(dek, raw, localId);
   const checksum = await sha256HexSafe(ct);
@@ -62,6 +74,7 @@ export async function uploadFile(
   const form = new FormData();
   form.append('file', new Blob([ct as BlobPart], { type: 'application/octet-stream' }), 'enc.bin');
   form.set('user_category', chosenCategory);
+  form.set('data_id', localId);
   form.set('auto_category', classification.auto_category);
   form.set('confidence', String(classification.confidence));
   form.set('wrapped_dek_b64', wrapped.wrapped_dek_b64);
@@ -112,8 +125,16 @@ export async function downloadAndDecrypt(dataId: string): Promise<DownloadResult
   return { filename, bytes: plain };
 }
 
+export interface DecryptedFileRow {
+  data_id: string;
+  filename: string;
+  [key: string]: unknown;
+}
+
 /** List helper: decrypts filenames client-side (ADR-006). */
-export async function listFilesDecrypted(params: Record<string, string> = {}) {
+export async function listFilesDecrypted(
+  params: Record<string, string> = {},
+): Promise<DecryptedFileRow[]> {
   const qs = new URLSearchParams(params).toString();
   const res = await fetch(`${API}/vault/files?${qs}`, {
     headers: { Authorization: `Bearer ${getAccessToken()}` },
@@ -134,9 +155,9 @@ export async function listFilesDecrypted(params: Record<string, string> = {}) {
           row.filename_ct_b64 as string,
           row.data_id as string,
         );
-        return { ...row, filename };
+        return { ...row, filename } as DecryptedFileRow;
       } catch {
-        return { ...row, filename: '(locked)' };
+        return { ...row, filename: '(locked)' } as DecryptedFileRow;
       }
     }),
   );

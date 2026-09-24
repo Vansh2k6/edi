@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 import secrets
 
 from fastapi.testclient import TestClient
 
 from tests.conftest import full_onboard
+
+DATA_ID_RE = re.compile(r"^dat_[0-9a-f]{16}$")
 
 
 def _auth(ctx: dict) -> dict:
@@ -30,6 +33,9 @@ def _upload_ciphertext(client: TestClient, ctx: dict, plaintext: bytes, data_id_
         headers={**_auth(ctx), "X-Checksum-SHA256": checksum},
         files={"file": ("enc.bin", ct, "application/octet-stream")},
         data={
+            # Browser pipeline mints data_id BEFORE encrypting so ciphertext,
+            # wrapped-DEK, and filename AAD all bind to it (ADR-002/ADR-017).
+            "data_id": data_id_hint if DATA_ID_RE.fullmatch(data_id_hint) else f"dat_{secrets.token_hex(8)}",
             "user_category": "Medical",
             "wrapped_dek_b64": base64.b64encode(wrapped).decode(),
             "iv_b64": base64.b64encode(iv).decode(),
@@ -46,7 +52,8 @@ def test_upload_requires_checksum(client: TestClient):
         "/api/v1/vault/upload",
         headers=_auth(ctx),
         files={"file": ("enc.bin", b"xx", "application/octet-stream")},
-        data={"user_category": "Medical", "wrapped_dek_b64": "QUJD", "iv_b64": "QUJD",
+        data={"data_id": f"dat_{secrets.token_hex(8)}", "user_category": "Medical",
+              "wrapped_dek_b64": "QUJD", "iv_b64": "QUJD",
               "filename_ct_b64": "QUJD", "filename_iv_b64": "QUJD"},
     )
     assert r.status_code == 400
@@ -60,7 +67,8 @@ def test_upload_rejects_checksum_mismatch(client: TestClient):
         "/api/v1/vault/upload",
         headers={**_auth(ctx), "X-Checksum-SHA256": bad_sum},
         files={"file": ("enc.bin", b"actual-bytes", "application/octet-stream")},
-        data={"user_category": "Medical", "wrapped_dek_b64": "QUJD", "iv_b64": "QUJD",
+        data={"data_id": f"dat_{secrets.token_hex(8)}", "user_category": "Medical",
+              "wrapped_dek_b64": "QUJD", "iv_b64": "QUJD",
               "filename_ct_b64": "QUJD", "filename_iv_b64": "QUJD"},
     )
     assert r.status_code == 400
@@ -85,6 +93,66 @@ def test_upload_download_round_trip(client: TestClient):
     dl = r.json()["data"]
     assert base64.b64decode(dl["ciphertext_b64"]) == ct
     assert dl["checksum_sha256"] == checksum
+    # H1 guard: the download envelope carries everything the client needs to
+    # decrypt (ciphertext + wrapped DEK + IV + encrypted filename).
+    assert {"wrapped_dek_b64", "iv_b64", "filename_ct_b64", "filename_iv_b64"} <= set(dl)
+
+
+def test_upload_adopts_client_data_id(client: TestClient):
+    """Regression (bug-hunt H1): the client binds file/DEK/filename AAD to its
+    own minted data_id BEFORE upload, so the server must adopt that id as the
+    canonical record key. A server-minted replacement makes every later
+    unwrap/decrypt fail GCM authentication for that file."""
+    ctx = full_onboard(client, "adopt@example.com")
+    data_id = f"dat_{secrets.token_hex(8)}"
+    r, ct, checksum = _upload_ciphertext(client, ctx, b"adopted id", data_id)
+    assert r.status_code == 201, r.text
+    assert r.json()["data"]["data_id"] == data_id
+
+    listing = client.get("/api/v1/vault/files", headers=_auth(ctx)).json()["data"]
+    assert [f["data_id"] for f in listing["files"]] == [data_id]
+
+    r = client.get(f"/api/v1/vault/files/{data_id}", headers=_auth(ctx))
+    assert r.status_code == 200
+    assert r.json()["data"]["checksum_sha256"] == checksum
+
+    r = client.get(f"/api/v1/vault/files/{data_id}/download", headers=_auth(ctx))
+    assert r.status_code == 200
+    assert base64.b64decode(r.json()["data"]["ciphertext_b64"]) == ct
+
+
+def test_upload_rejects_malformed_data_id(client: TestClient):
+    """The client-minted id is untrusted input: validate shape before use."""
+    ctx = full_onboard(client, "badid@example.com")
+    ct = b"x"
+    checksum = hashlib.sha256(ct).hexdigest()
+    for bad in ["srv_123", "dat_ZZZZ", "dat_" + "g" * 16, f"dat_{secrets.token_hex(8)}extra"]:
+        r = client.post(
+            "/api/v1/vault/upload",
+            headers={**_auth(ctx), "X-Checksum-SHA256": checksum},
+            files={"file": ("enc.bin", ct, "application/octet-stream")},
+            data={
+                "data_id": bad,
+                "user_category": "Medical",
+                "wrapped_dek_b64": "QUJD",
+                "iv_b64": "QUJD",
+                "filename_ct_b64": "QUJD",
+                "filename_iv_b64": "QUJD",
+            },
+        )
+        assert r.status_code == 400, (bad, r.text)
+        assert r.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_upload_rejects_duplicate_data_id(client: TestClient):
+    """data_id is the primary key: collisions must 409, not overwrite."""
+    ctx = full_onboard(client, "dupid@example.com")
+    data_id = f"dat_{secrets.token_hex(8)}"
+    r, _, _ = _upload_ciphertext(client, ctx, b"first", data_id)
+    assert r.status_code == 201
+    r, _, _ = _upload_ciphertext(client, ctx, b"second", data_id)
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "ALREADY_EXISTS"
 
 
 def test_ownership_404_for_other_users(client: TestClient):

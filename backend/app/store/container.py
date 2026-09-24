@@ -1,10 +1,13 @@
 """Wires concrete store implementations by config (the Supabase swap point)."""
 from __future__ import annotations
 
+import re
 import threading
 
 from app.store.base import BlobStore, KeyStore, KVStore, UserStore
 from app.store.memory import MemoryBlobStore, MemoryKeyStore, MemoryKV, MemoryUserStore
+
+DATA_ID_RE = re.compile(r"^dat_[0-9a-f]{16}$")
 
 kv: KVStore = MemoryKV()
 users: UserStore = MemoryUserStore()
@@ -24,11 +27,21 @@ class FileRegistry:
         self._lock = threading.Lock()
 
     def create(self, **fields) -> dict:
-        import secrets
+        """Create a record. `data_id` may be supplied by the caller (the
+        client mints it before encrypting so every AAD binds to it); when
+        omitted the registry mints one. Duplicate ids are rejected, never
+        overwritten."""
+        data_id = fields.get("data_id")
+        if data_id is None:
+            import secrets
 
-        data_id = f"dat_{secrets.token_hex(8)}"
+            data_id = f"dat_{secrets.token_hex(8)}"
+        elif not DATA_ID_RE.fullmatch(data_id):
+            raise ValueError(f"malformed data_id: {data_id!r}")
         record = {"data_id": data_id, **fields}
         with self._lock:
+            if data_id in self._files:
+                raise ValueError(f"duplicate data_id: {data_id}")
             self._files[data_id] = record
         return record
 

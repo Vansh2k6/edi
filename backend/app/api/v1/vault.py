@@ -10,7 +10,6 @@ Invariants enforced here:
 from __future__ import annotations
 
 import hashlib
-import secrets
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Form, Request, UploadFile
@@ -21,7 +20,7 @@ from app.core import config
 from app.core.envelope import envelope
 from app.core.errors import ApiError
 from app.core.ratelimit import limiter
-from app.store.container import blobs, files, keys
+from app.store.container import DATA_ID_RE, blobs, files, keys
 
 router = APIRouter(prefix="/vault", tags=["vault"])
 
@@ -63,6 +62,7 @@ async def upload(
     iv_b64: str = Form(...),
     filename_ct_b64: str = Form(...),
     filename_iv_b64: str = Form(...),
+    data_id: str = Form(...),
     user_id: str = Depends(require_user),
 ):
     _rate(request, "upload", user_id)
@@ -80,6 +80,14 @@ async def upload(
     if not client_checksum:
         raise ApiError("VALIDATION_ERROR", "X-Checksum-SHA256 header required")
 
+    # The client mints data_id BEFORE encrypting, so ciphertext, wrapped-DEK,
+    # and filename AAD all bind to it (ADR-017). The server must adopt it as
+    # the canonical record key — substituting its own id would make every
+    # later unwrap/decrypt fail GCM auth. Untrusted input: validate shape,
+    # and treat collisions as an error rather than an overwrite.
+    if not DATA_ID_RE.fullmatch(data_id):
+        raise ApiError("VALIDATION_ERROR", "data_id must match dat_ + 16 lowercase hex chars")
+
     ciphertext = await file.read()
     if len(ciphertext) > config.MAX_UPLOAD_BYTES:
         raise ApiError("FILE_TOO_LARGE", "Upload exceeds 50 MB limit")
@@ -90,31 +98,38 @@ async def upload(
     if received_hash != client_checksum:
         raise ApiError("VALIDATION_ERROR", "Checksum mismatch — upload rejected")
 
-    data_id = f"dat_{secrets.token_hex(8)}"
     object_key = f"{user_id}/{data_id}"
 
     # Blob first, metadata second (T3.2: no metadata row for failed writes).
-    blobs.put(object_key, ciphertext)
-    mismatch_flag = user_category != auto_category
-    record = files.create(
-        owner_id=user_id,
-        object_key=object_key,
-        category=user_category,
-        auto_category=auto_category,
-        confidence=confidence,
-        mismatch_flag=mismatch_flag,
-        size_bytes=len(ciphertext),
-        filename_ct_b64=filename_ct_b64,
-        filename_iv_b64=filename_iv_b64,
-        wrapped_dek_b64=wrapped_dek_b64,
-        iv_b64=iv_b64,
-        checksum_sha256=received_hash,
-        status="active",
-        risk_score=40,  # provisional; Phase 6 rule engine replaces this
-        risk_category="medium",
-        uploaded_at=_now(),
-        content_type="application/octet-stream",  # plaintext type not trusted
-    )
+    try:
+        blobs.put(object_key, ciphertext)
+        mismatch_flag = user_category != auto_category
+        record = files.create(
+            owner_id=user_id,
+            data_id=data_id,
+            object_key=object_key,
+            category=user_category,
+            auto_category=auto_category,
+            confidence=confidence,
+            mismatch_flag=mismatch_flag,
+            size_bytes=len(ciphertext),
+            filename_ct_b64=filename_ct_b64,
+            filename_iv_b64=filename_iv_b64,
+            wrapped_dek_b64=wrapped_dek_b64,
+            iv_b64=iv_b64,
+            checksum_sha256=received_hash,
+            status="active",
+            risk_score=40,  # provisional; Phase 6 rule engine replaces this
+            risk_category="medium",
+            uploaded_at=_now(),
+            content_type="application/octet-stream",  # plaintext type not trusted
+        )
+    except ValueError as e:
+        # Duplicate data_id (metadata already exists): roll back the just-
+        # written blob so no orphan ciphertext survives the failed upload.
+        blobs.delete(object_key)
+        code = "ALREADY_EXISTS" if "duplicate data_id" in str(e) else "VALIDATION_ERROR"
+        raise ApiError(code, str(e)) from e
     return envelope(
         {
             "data_id": record["data_id"],
@@ -200,6 +215,11 @@ def download(data_id: str, request: Request, user_id: str = Depends(require_user
             "wrapped_dek_b64": f["wrapped_dek_b64"],
             "iv_b64": f["iv_b64"],
             "checksum_sha256": f["checksum_sha256"],
+            # Encrypted filename travels with the blob so the client can name
+            # the download without a second round trip (ADR-006: names are
+            # ciphertext on the wire, decrypted client-side only).
+            "filename_ct_b64": f["filename_ct_b64"],
+            "filename_iv_b64": f["filename_iv_b64"],
         }
     )
 
