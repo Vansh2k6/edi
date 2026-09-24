@@ -3,6 +3,7 @@ import {
   clearAuth,
   confirmRecovery,
   getAuth,
+  getOnboardingToken,
   login,
   loginMfa,
   mfaEnroll,
@@ -10,6 +11,7 @@ import {
   register,
   registerKek,
   registerRecovery,
+  restoreOnboardingToken,
   setAuth,
   verifyOtp,
 } from './api';
@@ -92,6 +94,30 @@ describe('auth api client', () => {
     setAuth(null);
     expect(getAuth().accessToken).toBeNull();
     void m;
+  });
+
+  it('M2: onboarding and full tokens live in separate slots', async () => {
+    mockApi((path) => {
+      if (path === '/verify-otp')
+        return { status: 200, data: { verified: true, access_token: 'onb-token' } };
+      if (path === '/login/mfa')
+        return { status: 200, data: { access_token: 'full-token', user_id: 'u1' } };
+      return { status: 404, error: { code: 'NOT_FOUND', message: 'unexpected' } };
+    });
+
+    await verifyOtp('a@b.co', '123456');
+    expect(getAuth().accessToken).toBe('onb-token');
+
+    // login/mfa issues the full token WITHOUT destroying the onboarding
+    // slot (before the fix both shared one variable, so mid-onboarding
+    // re-auth erased the only credential allowed past require_onboarding).
+    await loginMfa('st', '654321');
+    expect(getAuth().accessToken).toBe('full-token');
+    expect(getOnboardingToken()).toBe('onb-token');
+
+    // Ceremony resume: restore the onboarding bearer when needed.
+    restoreOnboardingToken();
+    expect(getAuth().accessToken).toBe('onb-token');
   });
 
   it('surfaces typed errors from the envelope', async () => {

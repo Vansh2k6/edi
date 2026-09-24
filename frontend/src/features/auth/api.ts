@@ -10,6 +10,11 @@ export interface AuthSession {
 
 let accessToken: string | null = null;
 let userId: string | null = null;
+// Onboarding-scope bearer kept separately (ADR-005): the full token issued
+// at login/mfa must NOT overwrite it, or mid-onboarding re-auth (e.g. a
+// 401 recovery inside the key ceremony) loses the only credential that
+// satisfies require_onboarding. Memory-only like everything else (I4).
+let onboardingToken: string | null = null;
 
 export function getAuth(): { accessToken: string | null; userId: string | null } {
   return { accessToken, userId };
@@ -20,9 +25,19 @@ export function setAuth(session: AuthSession | null): void {
   userId = session?.userId ?? null;
 }
 
+export function getOnboardingToken(): string | null {
+  return onboardingToken;
+}
+
+/** Make the onboarding bearer active again (ceremony resume paths). */
+export function restoreOnboardingToken(): void {
+  if (onboardingToken) accessToken = onboardingToken;
+}
+
 export function clearAuth(): void {
   accessToken = null;
   userId = null;
+  onboardingToken = null;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -55,8 +70,9 @@ export function verifyOtp(email: string, otpCode: string) {
     method: 'POST',
     body: JSON.stringify({ email, otp_code: otpCode }),
   }).then((d) => {
-    // Onboarding-scope token (ADR-005): stored as the active bearer until the
-    // full token replaces it at login/mfa.
+    // Onboarding-scope token (ADR-005): active bearer now, but kept in its
+    // OWN slot so the full token from login/mfa cannot destroy it.
+    onboardingToken = d.access_token;
     setAuth({ userId: '', accessToken: d.access_token });
     return d;
   });
@@ -84,7 +100,10 @@ export function confirmRecovery(confirmedAt: string) {
 }
 
 export function mfaEnroll() {
-  return call<{ otpauth_url: string; secret: string }>('/mfa/enroll', { method: 'POST' });
+  // Backend returns { qr_uri, secret, issuer } (auth.py mfa_enroll).
+  return call<{ qr_uri: string; secret: string; issuer: string }>('/mfa/enroll', {
+    method: 'POST',
+  });
 }
 
 export function mfaVerifyEnroll(totpCode: string) {
