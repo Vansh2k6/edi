@@ -6,9 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CATEGORY_RISK_TIER, type PiiCategory } from './categories';
 import { RiskChip } from '../../components/RiskChip';
 import { StatusChip } from '../../components/StatusChip';
-import { uploadFile, downloadAndDecrypt, type UploadProgress } from './upload-pipeline';
+import {
+  uploadFile,
+  downloadAndDecrypt,
+  listFilesDecrypted,
+  type UploadProgress,
+} from './upload-pipeline';
 import { isUnlocked } from '../../crypto/vault-keys';
-import { getAuth } from '../auth/api';
 import './files.css';
 
 type WireFile = {
@@ -18,29 +22,13 @@ type WireFile = {
   risk_score: number;
   status: string;
   uploaded_at: string;
-  filename?: string;
+  filename: string; // decrypted client-side, or '(locked)'
 };
-
-const API = '/api/v1';
 
 function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-async function fetchEnvelope<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = getAuth().accessToken;
-  const res = await fetch(`${API}${path}`, {
-    ...init,
-    headers: {
-      ...(init?.headers ?? {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-  });
-  const body = (await res.json()) as { ok: boolean; data?: T; error?: { message: string } };
-  if (!res.ok || !body.ok) throw new Error(body.error?.message ?? `Request failed (${res.status})`);
-  return body.data as T;
 }
 
 export default function FilesPage() {
@@ -56,8 +44,10 @@ export default function FilesPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchEnvelope<{ files: WireFile[] }>('/vault/files?limit=100');
-      setFiles(data.files);
+      // ADR-006: filenames decrypt client-side per row (wrapped DEKs unwrap
+      // under the session KEK); rows that cannot decrypt render '(locked)'.
+      const rows = await listFilesDecrypted({ limit: '100' });
+      setFiles(rows as unknown as WireFile[]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load files');
     } finally {
