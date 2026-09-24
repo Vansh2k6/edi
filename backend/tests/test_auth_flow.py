@@ -96,6 +96,62 @@ def test_login_wrong_password(client: TestClient):
     assert r.status_code == 401
 
 
+def test_totp_login_succeeds_repeatedly_attempts_counter_resets(client: TestClient):
+    """Regression (bug-hunt H4): the per-user TOTP attempts counter must be
+    cleared on SUCCESS, or five normal logins permanently lock the account
+    out of TOTP logins."""
+    from app.core.ratelimit import limiter
+    from tests.conftest import enroll_mfa_capture_secret, register_and_verify, totp_now
+
+    ctx = register_and_verify(client, "totploop@example.com")
+    h = {"Authorization": f"Bearer {ctx['onboarding_token']}"}
+    wrapped = base64.b64encode(secrets.token_bytes(48)).decode()
+    salt = base64.b64encode(secrets.token_bytes(16)).decode()
+    assert client.post("/api/v1/auth/register-kek", headers=h,
+                       json={"wrapped_kek_b64": wrapped, "kdf_params": {"m": 65536, "t": 3, "p": 1}, "salt_b64": salt}).status_code == 200
+    assert client.post("/api/v1/auth/register-recovery", headers=h,
+                       json={"wrapped_kek_b64": wrapped, "iv_b64": base64.b64encode(secrets.token_bytes(12)).decode()}).status_code == 200
+    assert client.post("/api/v1/auth/recovery/confirm", headers=h,
+                       json={"confirmed_at": "2026-09-24T00:00:00Z"}).status_code == 200
+    secret = enroll_mfa_capture_secret(client, ctx["onboarding_token"])
+
+    for round_no in range(1, 8):  # > OTP_MAX_ATTEMPTS (5)
+        r = client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": ctx["password"]})
+        assert r.status_code == 200, r.text
+        session_token = r.json()["data"]["session_token"]
+        r = client.post("/api/v1/auth/login/mfa", json={"session_token": session_token, "totp_code": totp_now(secret)})
+        assert r.status_code == 200, f"round {round_no}: {r.text}"
+        # Fresh IP window each round: isolates the per-account attempts key
+        # (the bug) from the per-IP login_mfa limiter (working as intended).
+        limiter.reset()
+
+
+def test_totp_attempts_counter_cleared_after_success(client: TestClient):
+    """The attempts KV entry itself must be gone after a successful login."""
+    from app.store import kv_defaults
+    from app.store.container import kv
+    from tests.conftest import enroll_mfa_capture_secret, register_and_verify, totp_now
+
+    ctx = register_and_verify(client, "totpkv@example.com")
+    h = {"Authorization": f"Bearer {ctx['onboarding_token']}"}
+    wrapped = base64.b64encode(secrets.token_bytes(48)).decode()
+    salt = base64.b64encode(secrets.token_bytes(16)).decode()
+    assert client.post("/api/v1/auth/register-kek", headers=h,
+                       json={"wrapped_kek_b64": wrapped, "kdf_params": {"m": 65536, "t": 3, "p": 1}, "salt_b64": salt}).status_code == 200
+    assert client.post("/api/v1/auth/register-recovery", headers=h,
+                       json={"wrapped_kek_b64": wrapped, "iv_b64": base64.b64encode(secrets.token_bytes(12)).decode()}).status_code == 200
+    assert client.post("/api/v1/auth/recovery/confirm", headers=h,
+                       json={"confirmed_at": "2026-09-24T00:00:00Z"}).status_code == 200
+    secret = enroll_mfa_capture_secret(client, ctx["onboarding_token"])
+
+    r = client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": ctx["password"]})
+    session_token = r.json()["data"]["session_token"]
+    uid = kv_defaults.mfa_session_key(session_token)
+    r = client.post("/api/v1/auth/login/mfa", json={"session_token": session_token, "totp_code": totp_now(secret)})
+    assert r.status_code == 200
+    assert kv.get(kv_defaults.totp_attempts_key(kv.get(uid) or "")) is None
+
+
 def test_refresh_rotation_and_logout(client: TestClient):
     ctx = full_onboard(client, "rotate@example.com")
     # refresh works (cookie set at login/mfa)

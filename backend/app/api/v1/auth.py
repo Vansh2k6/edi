@@ -279,6 +279,11 @@ def login_mfa(body: LoginMfaIn, request: Request, response: Response):
     if not ok:
         raise ApiError("TOKEN_INVALID", "Invalid MFA code")
 
+    # Success clears the per-user attempts counter — without this, five
+    # perfectly normal TOTP logins would trip the OTP_MAX_ATTEMPTS guard
+    # and lock the account out of TOTP logins until the store resets.
+    kv.pop(kv_defaults.totp_attempts_key(uid))
+
     access, _ = issue_access_token(uid, role=user.get("role", "user"))
     refresh_raw = secrets.token_urlsafe(48)
     refresh_hash = hashlib.sha256(refresh_raw.encode()).hexdigest()

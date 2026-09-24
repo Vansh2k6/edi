@@ -81,6 +81,27 @@ def enroll_mfa(client: TestClient, token: str) -> list[str]:
     return r.json()["data"]["backup_codes"]
 
 
+def enroll_mfa_capture_secret(client: TestClient, token: str) -> str:
+    """Enroll TOTP and return the raw secret (for live-code logins in tests)."""
+    import pyotp
+
+    h = {"Authorization": f"Bearer {token}"}
+    r = client.post("/api/v1/auth/mfa/enroll", headers=h)
+    assert r.status_code == 200, r.text
+    secret = r.json()["data"]["secret"]
+    code = pyotp.TOTP(secret).now()
+    r = client.post("/api/v1/auth/mfa/verify", headers=h, json={"totp_code": code})
+    assert r.status_code == 200, r.text
+    return secret
+
+
+def totp_now(secret: str) -> str:
+    """Live TOTP code for a captured secret (test convenience)."""
+    import pyotp
+
+    return pyotp.TOTP(secret).now()
+
+
 def full_onboard(client: TestClient, email="alice@example.com") -> dict:
     """Register → verify → keys → recovery → MFA → login. Returns access context."""
     import base64
