@@ -216,6 +216,20 @@
 - [x] Phase 3 vault: upload endpoint (server SHA-256 == client ciphertext checksum, blob-before-metadata, classification stored), files list/detail/download/categories/stats/override; SEC-02 wire test backend (blob + payload scan) and client mirror (no plaintext substring reconstructible from wire log); browser classifier (Verhoeff fixed to standard composition); Files browser UI with upload modal + decrypt-on-demand download. Known deviations from locked stack: in-memory stores (per user decision), no Web Worker offload yet, risk scores provisional until T6.2, T3.8 partially complete (detail page + client-side search pending).
 - Gates at record time: ruff clean · 22 backend tests · eslint + tsc clean · 69 frontend tests · vite build clean · impeccable detector clean.
 
+## Bug-hunt fixes (post-Phase-3, H/M/L triage)
+
+Every fix landed root-cause-first with a failing regression test written before the change; commits e06da82, af95b46, ff1d299, ad17eb0, 8ee8d23, cc8fc97, b2fb620.
+
+- **H1 — downloads dead on arrival:** the server discarded the client-minted `data_id` and substituted its own, so file/DEK/filename AAD (bound client-side per ADR-017) never matched and every download failed GCM auth. Upload now requires and adopts the client `data_id` (`dat_`+16hex validated, duplicates 409 with blob rollback); client mints contract-shaped ids; download envelope now also carries `filename_ct_b64`/`filename_iv_b64` so downloads decrypt in one round trip. Found by a new full upload→download/list round-trip pipeline test against a contract-enforcing mock server.
+- **H2 — Recovery Key login always failed:** `recoverWithRecoveryKey` double-counted the IV when the server sent `recovery_iv_b64` alongside the iv‖ct blob. Unwrap now strips the embedded prefix when a separate IV arrives (both blob shapes covered by tests).
+- **H3 — rewrap produced an unusable backup:** `wrapKekWithPassphrase` re-issued a Recovery Key but never returned it. `WrappedBlobs.recoveryKeyB58` (one-time display, server-blind) is returned and proven to unlock the rewrapped backup in tests.
+- **H4 — 5th normal TOTP login locked the account:** the per-user attempts counter was incremented but only ever popped on the OTP path. Success now clears it (both TOTP and backup paths); regression test drives 7 consecutive live-TOTP logins.
+- **M1 — Files list always showed "(locked)":** page rendered the raw wire row (filename is ciphertext per ADR-006) instead of using `listFilesDecrypted`; component test covers unlocked (real names) and locked states.
+- **M2 — onboarding token destroyed by login:** onboarding and full tokens shared one memory slot; onboarding now has its own slot plus `restoreOnboardingToken` for ceremony resume. `mfaEnroll` wire type corrected to the backend shape (`qr_uri`).
+- **M3 — volatile KV entries immortal:** `KVStore.set/incr` gained Redis-like `ttl_s` (lazy expiry in memory, injectable clock, counter windows); auth call sites pass OTP/lockout/session/refresh/blacklist TTLs from config. Protocol is the swap seam for Supabase/Redis.
+- **L1/L2 —** dead `issue_refresh_token` removed; download checksum failures now throw the crypto layer's typed `ChecksumMismatch` instead of a parallel error class. L3 (non-extractable CryptoKey) / L4 (secure-cookie prod guard) intentionally deferred — hardening, not defects.
+- Gates after fixes: ruff clean · 34 backend tests · tsc + eslint clean · 74 frontend tests · vite build clean · impeccable detector clean.
+
 ## MVP cut line (ADR-018)
 
 **Ship (P0):** Phases 0–4 · T5.1–T5.4, T5.6 · Phase 6 (T6.1–T6.3) · Phase 7 (T7.1–T7.7) · Phase 8 (T8.2, T8.3, T8.5) · Phase 9 (T9.1, T9.2, T9.6, T9.7, T9.8).
