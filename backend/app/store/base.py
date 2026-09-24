@@ -11,15 +11,20 @@ from typing import Protocol
 
 
 class KVStore(Protocol):
-    """String KV for OTPs, MFA sessions, token blacklist, counters."""
+    """String KV for OTPs, MFA sessions, token blacklist, counters.
+
+    Volatile entries (OTPs, lockouts, sessions, blacklist) pass `ttl_s` on
+    set/incr; backends map it to their native expiry (Redis SETEX / Postgres
+    expires_at column at the swap). Entries written without ttl_s never
+    expire."""
 
     def get(self, key: str) -> str | None: ...
 
-    def set(self, key: str, value: str) -> None: ...
+    def set(self, key: str, value: str, ttl_s: int | None = None) -> None: ...
 
     def pop(self, key: str) -> str | None: ...
 
-    def incr(self, key: str) -> int: ...
+    def incr(self, key: str, ttl_s: int | None = None) -> int: ...
 
 
 class UserStore(Protocol):

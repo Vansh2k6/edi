@@ -108,7 +108,7 @@ def register(body: RegisterIn, request: Request):
         created_at=datetime.now(UTC).isoformat(),
     )
     otp = generate_otp()
-    kv.set(kv_defaults.otp_key(user["email"]), otp)  # TTL at Redis swap
+    kv.set(kv_defaults.otp_key(user["email"]), otp, ttl_s=config.OTP_TTL_SECONDS)
     # dev_otp: removed when SMTP/MailHog lands (see module docstring)
     return envelope({"user_id": user["user_id"], "message": "OTP sent", "dev_otp": otp}, 201)
 
@@ -127,9 +127,9 @@ def verify_otp(body: VerifyOtpIn, request: Request):
 
     stored = kv.get(kv_defaults.otp_key(email))
     if not stored or not constant_time_equals(stored, body.otp_code):
-        attempts = kv.incr(kv_defaults.otp_attempts_key(email))
+        attempts = kv.incr(kv_defaults.otp_attempts_key(email), ttl_s=config.OTP_LOCKOUT_SECONDS)
         if attempts >= config.OTP_MAX_ATTEMPTS:
-            kv.set(lock_key, "1")  # TTL at Redis swap
+            kv.set(lock_key, "1", ttl_s=config.OTP_LOCKOUT_SECONDS)
             raise ApiError("FORBIDDEN", "Too many attempts — locked temporarily")
         raise ApiError("TOKEN_INVALID", "Invalid or expired OTP")
 
@@ -240,15 +240,19 @@ def login(body: LoginIn, request: Request):
 
     user = users.get_user_by_email(email)
     if not user or not verify_password(body.password, user.get("password_hash", "")):
-        fails = kv.incr(kv_defaults.login_fail_key(email))
+        fails = kv.incr(kv_defaults.login_fail_key(email), ttl_s=config.LOGIN_LOCKOUT_SECONDS)
         if fails >= config.LOGIN_LOCKOUT_THRESHOLD:
-            kv.set(kv_defaults.lockout_key(email), "1")
+            kv.set(kv_defaults.lockout_key(email), "1", ttl_s=config.LOGIN_LOCKOUT_SECONDS)
             raise ApiError("FORBIDDEN", "Account locked after repeated failures")
         raise ApiError("TOKEN_INVALID", "Invalid credentials")
 
     kv.pop(kv_defaults.login_fail_key(email))
     session_token = secrets.token_urlsafe(32)
-    kv.set(kv_defaults.mfa_session_key(session_token), user["user_id"])
+    kv.set(
+        kv_defaults.mfa_session_key(session_token),
+        user["user_id"],
+        ttl_s=config.MFA_SESSION_TTL_SECONDS,
+    )
     return envelope({"mfa_required": True, "session_token": session_token})
 
 
@@ -265,7 +269,7 @@ def login_mfa(body: LoginMfaIn, request: Request, response: Response):
     ok = False
     if body.totp_code:
         secret = base64.b64decode(kv.get(f"totp_active:{uid}") or "").decode()
-        attempts = kv.incr(kv_defaults.totp_attempts_key(uid))
+        attempts = kv.incr(kv_defaults.totp_attempts_key(uid), ttl_s=config.OTP_LOCKOUT_SECONDS)
         if attempts > config.OTP_MAX_ATTEMPTS:
             raise ApiError("FORBIDDEN", "Too many TOTP attempts")
         ok = pyotp.TOTP(secret).verify(body.totp_code, valid_window=1)
@@ -287,7 +291,11 @@ def login_mfa(body: LoginMfaIn, request: Request, response: Response):
     access, _ = issue_access_token(uid, role=user.get("role", "user"))
     refresh_raw = secrets.token_urlsafe(48)
     refresh_hash = hashlib.sha256(refresh_raw.encode()).hexdigest()
-    kv.set(kv_defaults.refresh_key(refresh_hash), uid)
+    kv.set(
+        kv_defaults.refresh_key(refresh_hash),
+        uid,
+        ttl_s=int(config.REFRESH_TTL.total_seconds()),
+    )
     response.set_cookie(
         REFRESH_COOKIE,
         refresh_raw,
@@ -321,7 +329,7 @@ def refresh(request: Request, response: Response):
     access, _ = issue_access_token(uid, role=user.get("role", "user") if user else "user")
     new_raw = secrets.token_urlsafe(48)
     new_hash = hashlib.sha256(new_raw.encode()).hexdigest()
-    kv.set(kv_defaults.refresh_key(new_hash), uid)
+    kv.set(kv_defaults.refresh_key(new_hash), uid, ttl_s=int(config.REFRESH_TTL.total_seconds()))
     response.set_cookie(
         REFRESH_COOKIE,
         new_raw,
@@ -338,7 +346,13 @@ def refresh(request: Request, response: Response):
 
 @router.post("/logout")
 def logout(request: Request, response: Response, claims: dict = Depends(extract_claims)):
-    kv.set(kv_defaults.blacklist_key(claims["jti"]), "1")  # TTL at Redis swap
+    # Blacklist only needs to outlive the access token it names.
+    # Blacklist only needs to outlive the access token it names.
+    kv.set(
+        kv_defaults.blacklist_key(claims["jti"]),
+        "1",
+        ttl_s=int(config.ACCESS_TTL.total_seconds()),
+    )
     raw = request.cookies.get(REFRESH_COOKIE)
     if raw:
         h = hashlib.sha256(raw.encode()).hexdigest()

@@ -8,31 +8,65 @@ VAULT_DB_BACKEND / VAULT_BLOB_BACKEND — no call-site changes.
 from __future__ import annotations
 
 import threading
+import time
+from collections.abc import Callable
 
 from app.store.base import BlobStore, KeyStore, KVStore, UserStore
 
 
 class MemoryKV(KVStore):
-    def __init__(self) -> None:
+    """String KV with optional per-entry TTLs (lazy expiry on read).
+
+    TTL semantics mirror Redis for the Supabase/Redis swap: SETEX-style
+    writes via `ttl_s`, counters keep their window on repeat hits, and an
+    overwrite without `ttl_s` clears the expiry. Without a TTL the entry
+    is immortal — exactly the old behavior for non-volatile keys.
+    """
+
+    def __init__(self, now_fn: Callable[[], float] | None = None) -> None:
         self._d: dict[str, str] = {}
+        self._exp: dict[str, float] = {}
         self._lock = threading.Lock()
+        self._now_fn: Callable[[], float] = now_fn or time.time
+
+    def _now(self) -> float:
+        return self._now_fn()
+
+    def _expire(self, key: str) -> None:
+        exp = self._exp.get(key)
+        if exp is not None and exp <= self._now():
+            self._d.pop(key, None)
+            self._exp.pop(key, None)
 
     def get(self, key: str) -> str | None:
         with self._lock:
+            self._expire(key)
             return self._d.get(key)
 
-    def set(self, key: str, value: str) -> None:
+    def set(self, key: str, value: str, ttl_s: int | None = None) -> None:
         with self._lock:
             self._d[key] = value
+            if ttl_s is None:
+                self._exp.pop(key, None)
+            else:
+                self._exp[key] = self._now() + ttl_s
 
     def pop(self, key: str) -> str | None:
         with self._lock:
+            self._expire(key)
+            self._exp.pop(key, None)
             return self._d.pop(key, None)
 
-    def incr(self, key: str) -> int:
+    def incr(self, key: str, ttl_s: int | None = None) -> int:
         with self._lock:
-            self._d[key] = str(int(self._d.get(key, "0")) + 1)
-            return int(self._d[key])
+            self._expire(key)
+            val = int(self._d.get(key, "0")) + 1
+            self._d[key] = str(val)
+            # First hit opens the window; later hits keep it (a counter's
+            # TTL measures from the FIRST event, matching the lockout model).
+            if ttl_s is not None and key not in self._exp:
+                self._exp[key] = self._now() + ttl_s
+            return val
 
 
 class MemoryUserStore(UserStore):
