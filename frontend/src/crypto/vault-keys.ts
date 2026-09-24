@@ -27,6 +27,10 @@ export interface WrappedBlobs {
   recovery_iv_b64: string;
   salt_b64: string;
   kdf_params: KdfParams;
+  /** One-time-display Recovery Key (base58check) when this object comes
+   *  from a (re)wrap. Absent when the blobs were fetched from the server —
+   *  the server never sees this value (ADR-002 Option A). */
+  recoveryKeyB58?: string;
 }
 
 /** Module-scoped session keys. Cleared on lock/logout; never persisted. */
@@ -112,8 +116,12 @@ export async function recoverWithRecoveryKey(
 ): Promise<void> {
   const recoveryKey = await base58CheckDecode(recoveryKeyB58);
   const blob = fromBase64(recoveryWrappedB64);
+  // The blob is iv‖ct (concatIvCt). When a separate IV field arrives it MUST
+  // match the embedded prefix — strip it; if the blob does not embed the IV
+  // (ciphertext-only variant), keep it whole. Skipping the strip when an IV
+  // is supplied would double-count the IV and fail GCM auth every time.
   const iv = recoveryIvB64 ? fromBase64(recoveryIvB64) : blob.slice(0, 12);
-  const ct = recoveryIvB64 ? blob : blob.slice(12);
+  const ct = !recoveryIvB64 || blobStartsWith(blob, iv) ? blob.slice(12) : blob;
   const kek = await decryptWithRaw(
     recoveryKey,
     iv,
@@ -123,7 +131,13 @@ export async function recoverWithRecoveryKey(
   _setSession(kek);
 }
 
-/** After unlock-via-recovery: set a new passphrase (re-wraps KEK only). */
+function blobStartsWith(blob: Uint8Array, prefix: Uint8Array): boolean {
+  if (blob.length < prefix.length) return false;
+  return prefix.every((b, i) => blob[i] === b);
+}
+
+/** After unlock-via-recovery: set a new passphrase (re-wraps the KEK and
+ *  re-issues the Recovery Key — returned once via `recoveryKeyB58`). */
 export async function rewrapForNewPassphrase(
   passphrase: string,
 ): Promise<WrappedBlobs> {
@@ -153,7 +167,9 @@ export async function wrapKekWithPassphrase(
     recovery_iv_b64: toBase64(recIv),
     salt_b64: toBase64(salt),
     kdf_params: params,
-    // NOTE: new Recovery Key also re-issued and shown once by the UI layer.
+    // A fresh Recovery Key wraps the (possibly rotated) KEK. It MUST leave
+    // this function or the backup is unusable — the caller shows it once.
+    recoveryKeyB58: await base58CheckEncode(recoveryKey),
   } as WrappedBlobs;
 }
 

@@ -67,6 +67,52 @@ describe('vault key hierarchy', () => {
     const bad = (recoveryKey[0] === '1' ? '2' : '1') + recoveryKey.slice(1);
     await expect(recoverWithRecoveryKey(bad, 'AAAA', '')).rejects.toThrow(ChecksumMismatch);
   });
+
+  it('H2: recovery accepts BOTH blob shapes — separate IV and iv‖ct', async () => {
+    const { blobs, recoveryKey } = await setupVault('h2 passphrase');
+    const { getRecoveryKekForTest } = await import('./test-bridge');
+
+    // Shape 1 (what /recovery-backup serves today): iv_b64 separate field.
+    await recoverWithRecoveryKey(recoveryKey, blobs.recovery_wrapped_kek_b64, blobs.recovery_iv_b64);
+    const kekViaIvField = getRecoveryKekForTest();
+    lockVault();
+
+    // Shape 2 (legacy/defensive): blob is iv‖ct, IV field empty.
+    await recoverWithRecoveryKey(recoveryKey, blobs.recovery_wrapped_kek_b64, '');
+    const kekViaConcat = getRecoveryKekForTest();
+    lockVault();
+
+    expect(Array.from(kekViaIvField)).toEqual(Array.from(kekViaConcat));
+  });
+
+  it('H3: rewrap issues a NEW Recovery Key the client can display and use', async () => {
+    const { setupVault, unlockWithPassphrase } = await import('../crypto/vault-keys');
+    const first = await setupVault('h3 original passphrase');
+    await unlockWithPassphrase('h3 original passphrase', {
+      wrapped_kek_b64: first.blobs.wrapped_kek_b64,
+      salt_b64: first.blobs.salt_b64,
+      kdf_params: first.blobs.kdf_params,
+    });
+
+    const { rewrapForNewPassphrase } = await import('../crypto/vault-keys');
+    const rewrapped = await rewrapForNewPassphrase('h3 brand-new passphrase');
+
+    // Without the fix, rewrapForNewPassphrase generated a recovery key and
+    // wrapped the KEK with it but never surfaced it — an unusable backup.
+    expect(rewrapped.recoveryKeyB58).toBeTruthy();
+    expect(rewrapped.recoveryKeyB58).not.toBe(first.recoveryKey);
+
+    // The returned key must actually unlock the rewrapped backup.
+    lockVault();
+    await recoverWithRecoveryKey(
+      rewrapped.recoveryKeyB58!,
+      rewrapped.recovery_wrapped_kek_b64,
+      rewrapped.recovery_iv_b64,
+    );
+    const { getRecoveryKekForTest } = await import('./test-bridge');
+    expect(getRecoveryKekForTest().length).toBe(32);
+    lockVault();
+  });
 });
 
 describe('per-file DEK operations', () => {
