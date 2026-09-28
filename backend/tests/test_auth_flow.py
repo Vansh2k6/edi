@@ -17,8 +17,13 @@ def test_health(client: TestClient):
 
 
 def test_register_duplicate_email(client: TestClient):
+    """H-BUG: a VERIFIED account is a hard duplicate (409). An unverified
+    (abandoned) registration resumes instead — see test_high_fixes.py."""
     body = {"email": "dup@example.com", "password": "long-enough-password", "name": "D"}
     assert client.post("/api/v1/auth/register", json=body).status_code == 201
+    # Complete verification → the email becomes a hard duplicate.
+    otp = client.post("/api/v1/auth/register", json=body).json()["data"]["dev_otp"]
+    assert client.post("/api/v1/auth/verify-otp", json={"email": body["email"], "otp_code": otp}).status_code == 200
     assert client.post("/api/v1/auth/register", json=body).status_code == 409
 
 
@@ -101,7 +106,7 @@ def test_totp_login_succeeds_repeatedly_attempts_counter_resets(client: TestClie
     cleared on SUCCESS, or five normal logins permanently lock the account
     out of TOTP logins."""
     from app.core.ratelimit import limiter
-    from tests.conftest import enroll_mfa_capture_secret, register_and_verify, totp_now
+    from tests.conftest import enroll_mfa_capture_secret, register_and_verify
 
     ctx = register_and_verify(client, "totploop@example.com")
     h = {"Authorization": f"Bearer {ctx['onboarding_token']}"}
@@ -115,12 +120,25 @@ def test_totp_login_succeeds_repeatedly_attempts_counter_resets(client: TestClie
                        json={"confirmed_at": "2026-09-24T00:00:00Z"}).status_code == 200
     secret = enroll_mfa_capture_secret(client, ctx["onboarding_token"])
 
+    import pyotp
+
+    import app.api.v1.auth as auth_mod
+
+    real_now = auth_mod._TOTP_NOW
     for round_no in range(1, 8):  # > OTP_MAX_ATTEMPTS (5)
-        r = client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": ctx["password"]})
-        assert r.status_code == 200, r.text
-        session_token = r.json()["data"]["session_token"]
-        r = client.post("/api/v1/auth/login/mfa", json={"session_token": session_token, "totp_code": totp_now(secret)})
-        assert r.status_code == 200, f"round {round_no}: {r.text}"
+        # Advance the fake clock one TOTP step per round: the B1 replay
+        # guard correctly rejects a code whose window was already consumed,
+        # so each round must present a fresh-window code.
+        auth_mod._TOTP_NOW = lambda r=round_no, f=real_now: f() + 31 * r
+        try:
+            r = client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": ctx["password"]})
+            assert r.status_code == 200, r.text
+            session_token = r.json()["data"]["session_token"]
+            code = pyotp.TOTP(secret).at(real_now() + 31 * round_no)
+            r = client.post("/api/v1/auth/login/mfa", json={"session_token": session_token, "totp_code": code})
+            assert r.status_code == 200, f"round {round_no}: {r.text}"
+        finally:
+            auth_mod._TOTP_NOW = real_now
         # Fresh IP window each round: isolates the per-account attempts key
         # (the bug) from the per-IP login_mfa limiter (working as intended).
         limiter.reset()

@@ -25,6 +25,18 @@ async def handle_validation(request: Request, exc: RequestValidationError):
     return error_response("VALIDATION_ERROR", "Request validation failed")
 
 
+@app.exception_handler(Exception)
+async def handle_unexpected(request: Request, exc: Exception):
+    # Bug-hunt B2: unhandled exceptions previously fell through to Starlette's
+    # plain-text 500, breaking the {status, data, error} contract and leaking
+    # framework internals. Every failure now speaks the standard envelope;
+    # details stay in the server log only.
+    import logging
+
+    logging.getLogger("vault").error("unhandled exception: %s: %s", type(exc).__name__, exc)
+    return error_response("INTERNAL_ERROR", "Unexpected server error")
+
+
 @app.exception_handler(StarletteHTTPException)
 async def handle_http_error(request: Request, exc: StarletteHTTPException):
     if exc.status_code == 404:

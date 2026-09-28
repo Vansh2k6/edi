@@ -56,6 +56,14 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _totp_counter_at(unix_seconds: int) -> int:
+    """RFC 6238 time-step (30 s) for a given unix timestamp."""
+    return unix_seconds // 30
+
+
+_TOTP_NOW = lambda: int(datetime.now(UTC).timestamp())  # noqa: E731 - test seam
+
+
 def rate_limit(request: Request, bucket: str) -> None:
     limit, window = config.RATE_LIMITS[bucket]
     if not limiter.allow(f"{bucket}:{client_ip(request)}", limit, window):
@@ -96,17 +104,36 @@ def onboarding_complete(user_id: str) -> bool:
 @router.post("/register", status_code=201)
 def register(body: RegisterIn, request: Request):
     rate_limit(request, "register")
-    if users.get_user_by_email(body.email):
+    existing = users.get_user_by_email(body.email)
+    if existing and existing.get("email_verified"):
         raise ApiError("ALREADY_EXISTS", "Email already registered")
-    user = users.create_user(
-        email=body.email.lower(),
-        name=body.name,
-        mobile=body.mobile,
-        password_hash=hash_password(body.password),
-        identity_status="pending",
-        mfa_status="none",
-        created_at=datetime.now(UTC).isoformat(),
-    )
+    if existing:
+        # Bug-hunt H-BUG: an abandoned (email-unverified) registration used to
+        # dead-end the address — re-register returned 409 while login could
+        # never reach an active state. Resume instead: refresh credentials and
+        # re-issue a fresh OTP. The 3/min register rate limit bounds OTP spam.
+        users.update_user(
+            existing["user_id"],
+            name=body.name,
+            password_hash=hash_password(body.password),
+            identity_status="pending",
+            mfa_status="none",
+        )
+        user = existing
+        # Clean slate for the resumed attempt: stale failure counters and
+        # lockouts from the abandoned flow must not poison it.
+        kv.pop(kv_defaults.otp_attempts_key(user["email"]))
+        kv.pop(kv_defaults.lockout_key(user["email"]))
+    else:
+        user = users.create_user(
+            email=body.email.lower(),
+            name=body.name,
+            mobile=body.mobile,
+            password_hash=hash_password(body.password),
+            identity_status="pending",
+            mfa_status="none",
+            created_at=datetime.now(UTC).isoformat(),
+        )
     otp = generate_otp()
     kv.set(kv_defaults.otp_key(user["email"]), otp, ttl_s=config.OTP_TTL_SECONDS)
     # dev_otp: removed when SMTP/MailHog lands (see module docstring)
@@ -259,7 +286,7 @@ def login(body: LoginIn, request: Request):
 @router.post("/login/mfa")
 def login_mfa(body: LoginMfaIn, request: Request, response: Response):
     rate_limit(request, "login_mfa")
-    uid = kv.pop(kv_defaults.mfa_session_key(body.session_token))
+    uid = kv.get(kv_defaults.mfa_session_key(body.session_token))
     if not uid:
         raise ApiError("TOKEN_INVALID", "MFA session expired — log in again")
     user = users.get_user(uid)
@@ -272,7 +299,29 @@ def login_mfa(body: LoginMfaIn, request: Request, response: Response):
         attempts = kv.incr(kv_defaults.totp_attempts_key(uid), ttl_s=config.OTP_LOCKOUT_SECONDS)
         if attempts > config.OTP_MAX_ATTEMPTS:
             raise ApiError("FORBIDDEN", "Too many TOTP attempts")
-        ok = pyotp.TOTP(secret).verify(body.totp_code, valid_window=1)
+        totp = pyotp.TOTP(secret)
+        # Bug-hunt B1: reject codes from time-steps already consumed by a
+        # successful login (replay in the same validity window). The last
+        # accepted counter is remembered per user; candidates mirror the old
+        # valid_window=1 tolerance (prev/current/next step), but any counter
+        # <= the last accepted one is refused.
+        last_counter = kv.get(kv_defaults.totp_last_counter_key(uid))
+        now_counter = _totp_counter_at(_TOTP_NOW())
+        accepted_counter: int | None = None
+        for step in (-1, 0, 1):
+            candidate = now_counter + step
+            if last_counter is not None and candidate <= int(last_counter):
+                continue
+            if totp.verify(body.totp_code, valid_window=0, for_time=candidate * 30):
+                accepted_counter = candidate
+                break
+        if accepted_counter is not None:
+            ok = True
+            kv.set(
+                kv_defaults.totp_last_counter_key(uid),
+                str(accepted_counter),
+                ttl_s=config.OTP_LOCKOUT_SECONDS,
+            )
     elif body.backup_code:
         supplied = hashlib.sha256(body.backup_code.encode()).hexdigest()
         hashes: list[str] = user.get("backup_code_hashes", [])
@@ -281,11 +330,13 @@ def login_mfa(body: LoginMfaIn, request: Request, response: Response):
             users.update_user(uid, backup_code_hashes=hashes)
             ok = True
     if not ok:
+        # Bug-hunt B3: session survives failed attempts (retry within TTL);
+        # brute force is bounded by the attempts counter + rate limiter.
         raise ApiError("TOKEN_INVALID", "Invalid MFA code")
 
-    # Success clears the per-user attempts counter — without this, five
-    # perfectly normal TOTP logins would trip the OTP_MAX_ATTEMPTS guard
-    # and lock the account out of TOTP logins until the store resets.
+    # Success: consume the session exactly once and clear the per-user
+    # attempts counter (H4: five normal logins must not trip the guard).
+    kv.pop(kv_defaults.mfa_session_key(body.session_token))
     kv.pop(kv_defaults.totp_attempts_key(uid))
 
     access, _ = issue_access_token(uid, role=user.get("role", "user"))
