@@ -6,6 +6,7 @@ MFA_SESSION_KEY = "mfa_session:{token}"
 REFRESH_KEY = "refresh:{jti}"
 BLACKLIST_KEY = "bl:{jti}"
 TOTP_ATTEMPTS_KEY = "totp_attempts:{user_id}"
+TOTP_LAST_COUNTER_KEY = "totp_last_counter:{user_id}"
 LOGIN_FAIL_KEY = "login_fail:{email}"
 LOCKOUT_KEY = "lockout:{email}"
 
@@ -32,6 +33,10 @@ def blacklist_key(jti: str) -> str:
 
 def totp_attempts_key(user_id: str) -> str:
     return TOTP_ATTEMPTS_KEY.format(user_id=user_id)
+
+
+def totp_last_counter_key(user_id: str) -> str:
+    return TOTP_LAST_COUNTER_KEY.format(user_id=user_id)
 
 
 def login_fail_key(email: str) -> str:

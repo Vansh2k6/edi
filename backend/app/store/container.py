@@ -1,6 +1,16 @@
-"""Wires concrete store implementations by config (the Supabase swap point)."""
+"""Wires concrete store implementations by config (the Supabase swap point).
+
+VAULT_DB_BACKEND / VAULT_BLOB_BACKEND select the implementation family:
+- memory (default)  → in-memory stores (dev/demo; state dies with process)
+- supabase          → Postgres tables + Storage bucket (see store/supabase/)
+
+Both families satisfy the Protocols in store/base.py, so no call site
+upstream changes. The supabase path applies its DDL idempotently when the
+bundle is constructed (i.e. at import time in supabase mode).
+"""
 from __future__ import annotations
 
+import os
 import re
 import threading
 
@@ -9,14 +19,9 @@ from app.store.memory import MemoryBlobStore, MemoryKeyStore, MemoryKV, MemoryUs
 
 DATA_ID_RE = re.compile(r"^dat_[0-9a-f]{16}$")
 
-kv: KVStore = MemoryKV()
-users: UserStore = MemoryUserStore()
-keys: KeyStore = MemoryKeyStore()
-blobs: BlobStore = MemoryBlobStore()
-
 
 class FileRegistry:
-    """data_id -> vault file metadata record (memory now; Postgres later).
+    """data_id -> vault file metadata record (memory implementation).
 
     Ownership rule (I7): every accessor requires user_id from the token and
     returns only records whose owner matches.
@@ -85,4 +90,20 @@ class FileRegistry:
             return self._files.pop(data_id, None) is not None
 
 
-files = FileRegistry()
+# --- backend selection (after class definitions; read at import/reload) -----
+_DB_BACKEND = os.environ.get("VAULT_DB_BACKEND", "memory")
+
+if _DB_BACKEND == "supabase":
+    from app.store.supabase.container import build_blob_store, build_supabase_stores
+
+    users: UserStore
+    keys: KeyStore
+    kv: KVStore
+    users, keys, kv, files = build_supabase_stores()  # type: ignore[assignment]
+    blobs: BlobStore = build_blob_store()
+else:
+    kv: KVStore = MemoryKV()
+    users: UserStore = MemoryUserStore()
+    keys: KeyStore = MemoryKeyStore()
+    blobs: BlobStore = MemoryBlobStore()
+    files = FileRegistry()

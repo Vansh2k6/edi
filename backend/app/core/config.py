@@ -9,6 +9,37 @@ from __future__ import annotations
 import os
 from datetime import timedelta
 
+
+def _load_dotenv() -> None:
+    """Load backend/.env (KEY=VALUE lines) if present. Real environment
+    variables always win — the file only fills dev defaults (Supabase URL,
+    service key, DATABASE_URL). Never committed.
+
+    Under pytest the file is ignored entirely: tests must stay hermetic —
+    no network endpoints or cloud credentials leak into the suite (the
+    parallel SQLAlchemy layer's memory-SQLite default depends on it too).
+    """
+    if "PYTEST_CURRENT_TEST" in os.environ or "PYTEST_VERSION" in os.environ:
+        return
+    path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        ".env",
+    )
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key, value = key.strip(), value.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = value
+
+
+_load_dotenv()
+
 # --- JWT / auth ---
 # Dev-only default; ≥32 bytes for HMAC-SHA256 (PyJWT recommendation). Set
 # VAULT_JWT_SECRET in any shared environment.
