@@ -19,12 +19,13 @@ describe('unlock bridge', () => {
       expect(String(url)).toBe('/api/v1/vault/keys');
       return new Response(
         JSON.stringify({
-          ok: true,
+          status: 'success',
           data: {
             wrapped_kek_b64: blobs.wrapped_kek_b64,
             salt_b64: blobs.salt_b64,
             kdf_params: blobs.kdf_params,
           },
+          error: null,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );

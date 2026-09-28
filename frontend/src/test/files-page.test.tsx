@@ -53,7 +53,7 @@ describe('FilesPage filename decryption (M1)', () => {
     const fetchMock = vi.fn(async (url: string | URL) => {
       expect(String(url)).toContain('/vault/files');
       return new Response(
-        JSON.stringify({ ok: true, data: { files: [row], total: 1, page: 1 } }),
+        JSON.stringify({ status: 'success', data: { files: [row], total: 1, page: 1 } }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     });
@@ -71,7 +71,7 @@ describe('FilesPage filename decryption (M1)', () => {
     vi.unstubAllGlobals();
     const fetchMock2 = vi.fn(async () =>
       new Response(
-        JSON.stringify({ ok: true, data: { files: [row], total: 1, page: 1 } }),
+        JSON.stringify({ status: 'success', data: { files: [row], total: 1, page: 1 } }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       ),
     );

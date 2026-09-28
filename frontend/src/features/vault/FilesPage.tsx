@@ -13,6 +13,7 @@ import {
   type UploadProgress,
 } from './upload-pipeline';
 import { isUnlocked } from '../../crypto/vault-keys';
+import { syncPipelineToken } from '../auth/unlock';
 import './files.css';
 
 type WireFile = {
@@ -44,6 +45,7 @@ export default function FilesPage() {
     setLoading(true);
     setError(null);
     try {
+      syncPipelineToken(); // ensure the pipeline carries the current bearer
       // ADR-006: filenames decrypt client-side per row (wrapped DEKs unwrap
       // under the session KEK); rows that cannot decrypt render '(locked)'.
       const rows = await listFilesDecrypted({ limit: '100' });

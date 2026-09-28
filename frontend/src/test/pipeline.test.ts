@@ -50,7 +50,7 @@ function makeMockServer() {
       const dataId = String(form.get('data_id'));
       if (!/^dat_[0-9a-f]{16}$/.test(dataId)) {
         return new Response(
-          JSON.stringify({ ok: false, error: { code: 'VALIDATION_ERROR', message: 'data_id must match dat_ + 16 lowercase hex chars' } }),
+          JSON.stringify({ status: 'error', data: null, error: { code: 'VALIDATION_ERROR', message: 'data_id must match dat_ + 16 lowercase hex chars' } }),
           { status: 400, headers: { 'Content-Type': 'application/json' } },
         );
       }
@@ -76,14 +76,14 @@ function makeMockServer() {
         checksum: await sha256HexSafe(ct),
       });
       return new Response(
-        JSON.stringify({ ok: true, data: { data_id: dataId, auto_category: 'Identity', mismatch_flag: false } }),
+        JSON.stringify({ status: 'success', data: { data_id: dataId, auto_category: 'Identity', mismatch_flag: false }, error: null }),
         { status: 201, headers: { 'Content-Type': 'application/json' } },
       );
     }
     if (path.endsWith('/vault/files') && (init?.method ?? 'GET') === 'GET') {
       return new Response(
         JSON.stringify({
-          ok: true,
+          status: 'success',
           data: {
             files: uploads.map((up) => ({
               data_id: up.dataId,
@@ -109,13 +109,13 @@ function makeMockServer() {
       const up = uploads.find((x) => x.dataId === dlMatch[1]);
       if (!up) {
         return new Response(
-          JSON.stringify({ ok: false, error: { code: 'NOT_FOUND', message: 'File not found' } }),
+          JSON.stringify({ status: 'error', data: null, error: { code: 'NOT_FOUND', message: 'File not found' } }),
           { status: 404, headers: { 'Content-Type': 'application/json' } },
         );
       }
       return new Response(
         JSON.stringify({
-          ok: true,
+          status: 'success',
           data: {
             data_id: up.dataId,
             ciphertext_b64: btoa(String.fromCharCode(...up.ct)),

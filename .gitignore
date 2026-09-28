@@ -1,0 +1,5 @@
+
+# Local secrets (Supabase credentials) — never commit
+backend/.env
+.env
+*.local.env

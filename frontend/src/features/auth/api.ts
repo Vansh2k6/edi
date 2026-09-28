@@ -1,11 +1,26 @@
 /** Auth API client (Phase 1 endpoints). Access token lives in module memory
- *  ONLY (invariant I4) — never in browser web storage or cookies. */
+ *  ONLY (invariant I4) — never in browser web storage or cookies.
+ *
+ *  Wire contract (H5 fix): the backend speaks {status, data, error} envelopes
+ *  (ARCH §6 / app/core/envelope.py). The client now parses that shape — the
+ *  previous `body.ok` check matched nothing real, so every live call threw.
+ */
 
 const API = '/api/v1/auth';
 
 export interface AuthSession {
   userId: string;
   accessToken: string;
+}
+
+export interface MeResponse {
+  user_id: string;
+  email: string;
+  name: string | null;
+  mobile: string | null;
+  role: string;
+  mfa_status: string | null;
+  onboarding_complete: boolean;
 }
 
 let accessToken: string | null = null;
@@ -40,6 +55,14 @@ export function clearAuth(): void {
   onboardingToken = null;
 }
 
+interface Envelope<T> {
+  status?: 'success' | 'error';
+  data?: T;
+  error?: { code: string; message: string };
+  // Legacy/foreign shapes must be rejected, never half-parsed:
+  ok?: boolean;
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     ...init,
@@ -51,11 +74,11 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   });
-  const body = (await res.json()) as { ok: boolean; data?: T; error?: { code: string; message: string } };
-  if (!res.ok || !body.ok) {
+  const body = (await res.json().catch(() => ({}))) as Envelope<T>;
+  if (!res.ok || body.status !== 'success' || body.data === undefined) {
     throw new Error(body.error?.message ?? `Request failed: ${res.status}`);
   }
-  return body.data as T;
+  return body.data;
 }
 
 export function register(input: { email: string; password: string; name: string; mobile?: string }) {
@@ -78,10 +101,14 @@ export function verifyOtp(email: string, otpCode: string) {
   });
 }
 
-export function registerKek(wrappedKekB64: string, kdfParams: unknown) {
+export function registerKek(input: {
+  wrapped_kek_b64: string;
+  kdf_params: unknown;
+  salt_b64: string;
+}) {
   return call<{ kek_id: string }>('/register-kek', {
     method: 'POST',
-    body: JSON.stringify({ wrapped_kek_b64: wrappedKekB64, kdf_params: kdfParams }),
+    body: JSON.stringify(input),
   });
 }
 
@@ -120,12 +147,44 @@ export function login(email: string, password: string) {
   });
 }
 
-export function loginMfa(sessionToken: string, totpCode: string) {
+export function loginMfa(sessionToken: string, code: { totpCode?: string; backupCode?: string }) {
   return call<{ access_token: string; user_id: string }>('/login/mfa', {
     method: 'POST',
-    body: JSON.stringify({ session_token: sessionToken, totp_code: totpCode }),
+    body: JSON.stringify({
+      session_token: sessionToken,
+      ...(code.totpCode ? { totp_code: code.totpCode } : {}),
+      ...(code.backupCode ? { backup_code: code.backupCode } : {}),
+    }),
   }).then((d) => {
     setAuth({ userId: d.user_id, accessToken: d.access_token });
     return d;
   });
+}
+
+/** Rotates the refresh cookie into a fresh short-lived access token. */
+export function refresh() {
+  return call<{ access_token: string; expires_in: number }>('/refresh', {
+    method: 'POST',
+  }).then((d) => {
+    setAuth({ userId: userId ?? '', accessToken: d.access_token });
+    return d;
+  });
+}
+
+export function getMe() {
+  return call<MeResponse>('/me');
+}
+
+export function changePassword(oldPassword: string, newPassword: string) {
+  return call<{ changed: boolean }>('/password/change', {
+    method: 'POST',
+    body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
+  });
+}
+
+/** Best-effort logout: blacklist the access token's jti + clear the cookie. */
+export function logout(): Promise<void> {
+  return call<{ logged_out: boolean }>('/logout', { method: 'POST' })
+    .then(() => undefined)
+    .catch(() => undefined);
 }

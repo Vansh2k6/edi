@@ -1,8 +1,21 @@
-import type { Session } from '../features/mocks/session';
 import './shell.css';
 
-export function TopBar({ session }: { session: Session }) {
-  const initials = session.userName
+/** Top bar driven by LIVE session state: real identity (email in the
+ *  tooltip), real lock indicator (in-memory KEK holder), real actions. */
+export function TopBar({
+  userName,
+  email,
+  unlocked,
+  onLockToggle,
+  onSignOut,
+}: {
+  userName: string;
+  email: string;
+  unlocked: boolean;
+  onLockToggle: () => void;
+  onSignOut: () => void;
+}) {
+  const initials = userName
     .split(' ')
     .map((p) => p[0])
     .join('')
@@ -12,19 +25,24 @@ export function TopBar({ session }: { session: Session }) {
     <header className="topbar">
       <span className="topbar-title">Privacy Vault</span>
       <div className="topbar-spacer" />
-      <span
-        className={`lockstate ${session.unlocked ? 'lockstate-unlocked' : 'lockstate-locked'}`}
+      <button
+        type="button"
+        className={`lockstate ${unlocked ? 'lockstate-unlocked' : 'lockstate-locked'}`}
+        onClick={onLockToggle}
         title={
-          session.unlocked
+          unlocked
             ? 'Vault keys are in memory for this session'
             : 'Locked — enter your passphrase to unlock'
         }
       >
-        {session.unlocked ? 'Unlocked' : 'Locked'}
-      </span>
-      <span className="avatar" title={session.email}>
+        {unlocked ? 'Unlocked' : 'Locked'}
+      </button>
+      <span className="avatar" title={email}>
         {initials}
       </span>
+      <button type="button" className="btn btn-secondary btn-sm" onClick={onSignOut}>
+        Sign out
+      </button>
     </header>
   );
 }

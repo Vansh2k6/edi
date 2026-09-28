@@ -11,6 +11,7 @@ import {
   getAuth,
   clearAuth,
 } from './api';
+import { refreshSession } from './session';
 import { setAccessToken } from '../vault/upload-pipeline';
 import {
   isUnlocked,
@@ -32,12 +33,13 @@ export async function unlockVault(passphrase: string): Promise<void> {
   const res = await fetch('/api/v1/vault/keys', {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
+  // Real backend envelope (H5 contract): {status, data, error} — ARCH §6.
   const body = (await res.json()) as {
-    ok: boolean;
+    status?: 'success' | 'error';
     data?: { wrapped_kek_b64: string; salt_b64: string; kdf_params: StoredBlobs['kdf_params'] };
     error?: { message: string };
   };
-  if (!res.ok || !body.ok || !body.data) {
+  if (!res.ok || body.status !== 'success' || !body.data) {
     throw new Error(body.error?.message ?? 'Could not load vault keys');
   }
 
@@ -46,12 +48,14 @@ export async function unlockVault(passphrase: string): Promise<void> {
     salt_b64: body.data.salt_b64,
     kdf_params: body.data.kdf_params,
   });
+  refreshSession(); // shell re-reads lock state (key holder is the only source, I4)
 }
 
 export function lockVault(): void {
   lockKeys();
   clearAuth();
   setAccessToken(null);
+  refreshSession();
 }
 
 export { isUnlocked };

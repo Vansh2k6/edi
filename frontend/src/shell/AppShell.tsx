@@ -1,18 +1,70 @@
-import { Outlet } from 'react-router-dom';
+/** App shell driven by LIVE session state (replaces the static mock wiring).
+ *
+ *  - Signed-out users land on /login (rendered centered, no chrome); every
+ *    other route redirects there.
+ *  - Signed-in users on /login bounce back to /vault (RequireSignedOut in
+ *    App.tsx handles that side).
+ *  - The lock indicator reflects the real in-memory KEK holder (I4).
+ *  - Sign out calls /auth/logout (blacklists the jti) and clears memory.
+ */
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
+
 import { AmbientBackground } from '../components/AmbientBackground';
-import { MOCK_SESSION } from '../features/mocks/session';
+import { useLiveSession } from '../features/auth/session';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import './shell.css';
 
 export default function AppShell() {
+  const { me, unlocked, loading, signOut } = useLiveSession();
+  const location = useLocation();
+  // Both auth ceremonies render bare for signed-out users.
+  const onAuthPage = location.pathname === '/login' || location.pathname === '/signup';
+
+  if (loading && !onAuthPage) {
+    return (
+      <div className="shell">
+        <div className="main">
+          <main className="content">
+            <p className="page-sub">Loading session…</p>
+          </main>
+        </div>
+      </div>
+    );
+  }
+
+  if (!me) {
+    // Signed out: /login and /signup render bare (the ceremonies own the
+    // screen); every other route bounces to /login.
+    if (onAuthPage) {
+      return (
+        <div className="shell">
+          <div className="main">
+            <main className="content">
+              <Outlet />
+            </main>
+          </div>
+        </div>
+      );
+    }
+    return <Navigate to="/login" replace />;
+  }
+
   return (
     <>
       <AmbientBackground intensity={0.6} />
       <div className="shell">
-        <Sidebar isAdmin={MOCK_SESSION.role === 'admin'} />
+        <Sidebar isAdmin={me.role === 'admin'} />
         <div className="main">
-          <TopBar session={MOCK_SESSION} />
+          <TopBar
+            userName={me.name || me.email}
+            email={me.email}
+            unlocked={unlocked}
+            onLockToggle={() => {
+              window.location.assign('/login'); // unlock lives in the ceremony
+            }}
+            onSignOut={() => void signOut()}
+          />
           <main className="content">
             <Outlet />
           </main>

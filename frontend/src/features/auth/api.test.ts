@@ -23,8 +23,11 @@ function mockApi(handler: (path: string, init: RequestInit) => { status: number;
     const path = String(url).replace(/^.*\/api\/v1\/auth/, '');
     calls.push({ path, init: init ?? {} });
     const r = handler(path, init ?? {});
+    // Real backend envelope (H5 contract): {status, data, error} — ARCH §6.
     return new Response(
-      JSON.stringify(r.error ? { ok: false, error: r.error } : { ok: true, data: r.data }),
+      JSON.stringify(
+        r.error ? { status: 'error', data: null, error: r.error } : { status: 'success', data: r.data, error: null },
+      ),
       { status: r.status, headers: { 'Content-Type': 'application/json' } },
     );
   });
@@ -57,7 +60,7 @@ describe('auth api client', () => {
       if (path === '/register-recovery') return { status: 200, data: { backup_id: 'rec_u1' } };
       if (path === '/recovery/confirm') return { status: 200, data: { confirmed: true } };
       if (path === '/mfa/enroll')
-        return { status: 200, data: { otpauth_url: 'otpauth://x', secret: 'S3CRET' } };
+        return { status: 200, data: { qr_uri: 'otpauth://x', secret: 'S3CRET', issuer: 'PrivacyVault' } };
       if (path === '/mfa/verify') return { status: 200, data: { backup_codes: ['1111-2222'] } };
       return { status: 404, error: { code: 'NOT_FOUND', message: 'unexpected' } };
     });
@@ -65,10 +68,15 @@ describe('auth api client', () => {
     await verifyOtp('a@b.co', '123456');
     expect(getAuth().accessToken).toBe('onb-token'); // onboarding token auto-set
 
-    await registerKek('wrap.b64', { m: 65536, t: 3, p: 1, version: 1 });
+    await registerKek({
+      wrapped_kek_b64: 'wrap.b64',
+      kdf_params: { m: 65536, t: 3, p: 1, version: 1 },
+      salt_b64: 'c2FsdF9iNjRfc3RyaW5n',
+    });
     const kekCall = calls.find((c) => c.path === '/register-kek');
     const kekBody = JSON.parse(String(kekCall?.init.body));
     expect(kekBody.wrapped_kek_b64).toBe('wrap.b64');
+    expect(kekBody.salt_b64).toBe('c2FsdF9iNjRfc3RyaW5n');
     expect(JSON.stringify(kekBody)).not.toContain('passphrase'); // never leaves
 
     await registerRecovery('rec.b64', 'iv.b64');
@@ -88,7 +96,7 @@ describe('auth api client', () => {
     });
     const l = await login('a@b.co', 'longpassword123');
     expect(l.mfa_required).toBe(true);
-    const m = await loginMfa('st', '654321');
+    const m = await loginMfa('st', { totpCode: '654321' });
     expect(getAuth().accessToken).toBe('full-token');
     expect(getAuth().userId).toBe('u1');
     setAuth(null);
@@ -111,7 +119,7 @@ describe('auth api client', () => {
     // login/mfa issues the full token WITHOUT destroying the onboarding
     // slot (before the fix both shared one variable, so mid-onboarding
     // re-auth erased the only credential allowed past require_onboarding).
-    await loginMfa('st', '654321');
+    await loginMfa('st', { totpCode: '654321' });
     expect(getAuth().accessToken).toBe('full-token');
     expect(getOnboardingToken()).toBe('onb-token');
 
