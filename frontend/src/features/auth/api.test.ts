@@ -86,6 +86,30 @@ describe('auth api client', () => {
     await mfaVerifyEnroll('123456');
   });
 
+  it('mfa/verify promotes the full-scope token on onboarding completion', async () => {
+    mockApi((path) => {
+      if (path === '/verify-otp')
+        return { status: 200, data: { verified: true, access_token: 'onb-token' } };
+      if (path === '/mfa/verify')
+        return { status: 200, data: { backup_codes: ['1111-2222'], access_token: 'full-token', user_id: 'usr_1' } };
+      return { status: 404, error: { code: 'NOT_FOUND', message: 'unexpected' } };
+    });
+
+    await verifyOtp('a@b.co', '123456');
+    expect(getAuth().accessToken).toBe('onb-token');
+
+    await mfaVerifyEnroll('123456');
+    // Active bearer is now the full-scope token (straight to the dashboard);
+    // the onboarding slot keeps its separate credential (ADR-005).
+    expect(getAuth().accessToken).toBe('full-token');
+    expect(getAuth().userId).toBe('usr_1');
+    expect(getOnboardingToken()).toBe('onb-token');
+
+    // A response WITHOUT a token (e.g. an older backend) changes nothing.
+    await mfaVerifyEnroll('654321');
+    expect(getAuth().accessToken).toBe('full-token');
+  });
+
   it('login → loginMfa stores the full access token in memory only', async () => {
     mockApi((path) => {
       if (path === '/login')

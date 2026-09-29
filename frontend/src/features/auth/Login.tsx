@@ -1,22 +1,23 @@
-/** Login screen (T2.6 slice): password → TOTP → passphrase unlock prompt.
- *  The passphrase prompt appears only when the vault is still locked —
- *  GCM auth failure is the wrong-passphrase oracle; nothing is sent to the
- *  server for it (ADR-003).
+/** Sign-in (T2.6) on the light AuthFrame: password → TOTP or backup code →
+ *  passphrase unlock prompt. The passphrase prompt appears only when the
+ *  vault is still locked — GCM auth failure is the wrong-passphrase oracle;
+ *  nothing is sent to the server for it (ADR-003).
  */
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
+import AuthFrame from './AuthFrame';
 import { login, loginMfa } from './api';
 import { isUnlocked } from '../../crypto/vault-keys';
 import { unlockVault } from './unlock';
 import { refreshSession } from './session';
-import CeremonyScreen from '../ceremony/CeremonyScreen';
 
 export default function Login() {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [step, setStep] = useState<'credentials' | 'totp' | 'unlock' | 'done'>('credentials');
+  const [useBackup, setUseBackup] = useState(false);
   const [sessionToken, setSessionToken] = useState('');
   const [totp, setTotp] = useState('');
   const [passphrase, setPassphrase] = useState('');
@@ -43,10 +44,15 @@ export default function Login() {
     setError(null);
     setBusy(true);
     try {
-      await loginMfa(sessionToken, { totpCode: totp });
-      setStep(isUnlocked() ? 'done' : 'unlock');
+      await loginMfa(sessionToken, useBackup ? { backupCode: totp } : { totpCode: totp });
+      if (isUnlocked()) {
+        await refreshSession();
+        navigate('/vault', { replace: true });
+      } else {
+        setStep('unlock');
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid MFA code');
+      setError(err instanceof Error ? err.message : 'Invalid code — a failed attempt no longer ends your session, so you can retry');
     } finally {
       setBusy(false);
     }
@@ -58,7 +64,8 @@ export default function Login() {
     setBusy(true);
     try {
       await unlockVault(passphrase); // wrong passphrase → WrongPassphrase, no server call
-      setStep('done');
+      await refreshSession();
+      navigate('/vault', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Incorrect passphrase');
     } finally {
@@ -68,100 +75,82 @@ export default function Login() {
 
   useEffect(() => {
     if (step !== 'done') return;
-    refreshSession(); // shell re-reads identity + lock state
-    void navigate('/vault', { replace: true });
+    navigate('/vault', { replace: true });
   }, [step, navigate]);
 
+  const TITLE = { credentials: 'Welcome Back', totp: 'Two-Factor Code', unlock: 'Unlock Your Vault', done: 'Welcome Back' }[step];
+  const SUB: Partial<Record<typeof step, string>> = {
+    credentials: 'Sign in to your vault.',
+    totp: useBackup ? 'Enter one of your backup codes.' : 'Enter the 6-digit code from your authenticator app.',
+    unlock: 'Your keys are derived locally — the server never sees this passphrase.',
+  };
+
   return (
-    <CeremonyScreen
-      eyebrow="Privacy Vault"
-      title={step === 'credentials' ? 'Sign in' : step === 'totp' ? 'Two-factor code' : 'Unlock your vault'}
-      note={
-        step === 'unlock'
-          ? 'Your keys are derived locally — the server never sees this passphrase.'
-          : undefined
-      }
+    <AuthFrame
+      title={TITLE}
+      subtitle={SUB[step]}
+      backTo={step === 'credentials' ? undefined : '/login'}
+      link={step === 'credentials' ? { to: '/signup', label: 'Sign up' } : undefined}
     >
       {step === 'credentials' && (
         <form onSubmit={submitCredentials}>
-          <label className="field">
-            <span className="field-label">Email</span>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <label className="auth-field">
+            <span className="auth-label">Email address</span>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoFocus required />
           </label>
-          <label className="field">
-            <span className="field-label">Password</span>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
+          <label className="auth-field">
+            <span className="auth-label">Password</span>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
           </label>
-          {error && (
-            <div className="files-error" role="alert">
-              {error}
-            </div>
-          )}
-          <div className="modal-actions">
-            <button className="btn btn-primary" disabled={busy}>
-              {busy ? 'Signing in…' : 'Continue'}
-            </button>
-          </div>
-          <p className="page-sub">
-            No account? <a href="/signup">Create one</a>
-          </p>
+          {error && <div className="files-error" role="alert">{error}</div>}
+          <button className="btn btn-primary auth-cta" disabled={busy}>
+            {busy ? 'Signing in…' : 'Continue'}
+          </button>
         </form>
       )}
 
       {step === 'totp' && (
         <form onSubmit={submitTotp}>
-          <label className="field">
-            <span className="field-label">Authenticator code</span>
+          <label className="auth-field">
+            <span className="auth-label">{useBackup ? 'Backup code' : '6-digit code'}</span>
             <input
-              inputMode="numeric"
-              pattern="\d{6}"
-              maxLength={6}
+              className="auth-code"
+              inputMode={useBackup ? 'text' : 'numeric'}
+              maxLength={useBackup ? 16 : 6}
               value={totp}
-              onChange={(e) => setTotp(e.target.value.replace(/\D/g, ''))}
+              onChange={(e) => setTotp(useBackup ? e.target.value.trim() : e.target.value.replace(/\D/g, ''))}
+              autoFocus
               required
             />
           </label>
-          {error && (
-            <div className="files-error" role="alert">
-              {error}
-            </div>
-          )}
-          <div className="modal-actions">
-            <button className="btn btn-primary" disabled={busy || totp.length !== 6}>
-              {busy ? 'Verifying…' : 'Verify'}
-            </button>
-          </div>
+          <button type="button" className="auth-linklike" onClick={() => { setUseBackup((v) => !v); setTotp(''); setError(null); }}>
+            {useBackup ? 'Use an authenticator code instead' : 'Use a backup code instead'}
+          </button>
+          {error && <div className="files-error" role="alert">{error}</div>}
+          <button className="btn btn-primary auth-cta" disabled={busy || !totp}>
+            {busy ? 'Verifying…' : 'Verify'}
+          </button>
         </form>
       )}
 
       {step === 'unlock' && (
         <form onSubmit={submitPassphrase}>
-          <label className="field">
-            <span className="field-label">Vault passphrase</span>
-            <input
-              type="password"
-              value={passphrase}
-              onChange={(e) => setPassphrase(e.target.value)}
-              required
-            />
+          <label className="auth-field">
+            <span className="auth-label">Vault passphrase</span>
+            <input type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} autoFocus required />
           </label>
-          {error && (
-            <div className="files-error" role="alert">
-              {error}
-            </div>
-          )}
-          <div className="modal-actions">
-            <button className="btn btn-primary" disabled={busy || !passphrase}>
-              {busy ? 'Deriving key…' : 'Unlock'}
-            </button>
-          </div>
+          {error && <div className="files-error" role="alert">{error}</div>}
+          <button className="btn btn-primary auth-cta" disabled={busy || !passphrase}>
+            {busy ? 'Deriving key…' : 'Unlock'}
+          </button>
         </form>
       )}
-    </CeremonyScreen>
+
+      {step === 'credentials' && (
+        <p className="auth-switch">
+          No account? <Link to="/signup">Create one</Link>
+        </p>
+      )}
+    </AuthFrame>
   );
 }

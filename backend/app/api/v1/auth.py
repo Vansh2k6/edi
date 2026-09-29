@@ -250,7 +250,20 @@ def mfa_verify(body: MfaVerifyEnrollIn, user_id: str = Depends(require_onboardin
     kv.set(f"totp_active:{user_id}", base64.b64encode(secret.encode()).decode())
     codes = _generate_backup_codes()
     users.update_user(user_id, backup_code_hashes=_backup_code_hashes(codes))
-    return envelope({"backup_codes": codes})  # shown exactly once
+    # Onboarding completion: issue the full-scope token NOW. This user has
+    # just proved email OTP + TOTP — the same strength as a login — so the
+    # client can land directly on the dashboard (still ADR-005-compliant:
+    # the onboarding token simply expires unused).
+    user = users.get_user(user_id)
+    access, _ = issue_access_token(user_id, role=user.get("role", "user") if user else "user")
+    return envelope(
+        {
+            "backup_codes": codes,  # shown exactly once
+            "access_token": access,
+            "token_type": "bearer",
+            "user_id": user_id,
+        }
+    )
 
 
 # --------------------------------------------------------------------------

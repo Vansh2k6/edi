@@ -134,9 +134,17 @@ export function mfaEnroll() {
 }
 
 export function mfaVerifyEnroll(totpCode: string) {
-  return call<{ backup_codes: string[] }>('/mfa/verify', {
+  // Onboarding completion (backend): the response also carries the full-scope
+  // token + user_id — this user just proved OTP + TOTP, same strength as a
+  // login. Promoting it here lets signup land directly on the dashboard.
+  return call<{ backup_codes: string[]; access_token?: string; user_id?: string }>('/mfa/verify', {
     method: 'POST',
     body: JSON.stringify({ totp_code: totpCode }),
+  }).then((d) => {
+    if (d.access_token) {
+      setAuth({ userId: d.user_id ?? '', accessToken: d.access_token });
+    }
+    return d;
   });
 }
 

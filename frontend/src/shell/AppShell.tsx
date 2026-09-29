@@ -34,18 +34,11 @@ export default function AppShell() {
   }
 
   if (!me) {
-    // Signed out: /login and /signup render bare (the ceremonies own the
-    // screen); every other route bounces to /login.
+    // Signed out: /login and /signup render FULLY bare — the AuthFrame owns
+    // the whole viewport (the padded .content wrapper squeezes it); every
+    // other route bounces to /login.
     if (onAuthPage) {
-      return (
-        <div className="shell">
-          <div className="main">
-            <main className="content">
-              <Outlet />
-            </main>
-          </div>
-        </div>
-      );
+      return <Outlet />;
     }
     return <Navigate to="/login" replace />;
   }

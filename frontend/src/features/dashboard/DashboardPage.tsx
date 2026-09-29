@@ -17,6 +17,7 @@ import { RiskBars } from './RiskBars';
 import { listFilesDecrypted, type DecryptedFileRow } from '../vault/upload-pipeline';
 import { syncPipelineToken } from '../auth/unlock';
 import { useLiveSession } from '../auth/session';
+import OnboardingSecretsOverlay from '../auth/OnboardingSecretsOverlay';
 import './dashboard.css';
 
 interface VaultStats {
@@ -99,6 +100,8 @@ export function DashboardPage() {
 
   return (
     <>
+      {/* One-time post-signup dialog; the live dashboard loads underneath. */}
+      <OnboardingSecretsOverlay />
       <h1 className="page-title">Vault Dashboard</h1>
       <div className="metrics">
         <MetricCard label="Total files" value={stats?.total_files ?? 0} />

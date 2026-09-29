@@ -108,6 +108,46 @@ class TestHighBugPendingRegistrationResume:
         assert r.status_code == 200
 
 
+class TestOnboardingCompletionToken:
+    def test_mfa_verify_issues_full_scope_token(self, client: TestClient):
+        """Onboarding completion returns a full-scope token the client can
+        use immediately (signup → dashboard without a re-login)."""
+        import base64
+        import secrets as pysecrets
+
+        import pyotp
+
+        ctx = register_and_verify(client, "onboard-complete@example.com")
+        onb = {"Authorization": f"Bearer {ctx['onboarding_token']}"}
+        wrapped = base64.b64encode(pysecrets.token_bytes(48)).decode()
+        salt = base64.b64encode(pysecrets.token_bytes(16)).decode()
+        assert client.post("/api/v1/auth/register-kek", headers=onb,
+                           json={"wrapped_kek_b64": wrapped, "kdf_params": {"m": 65536, "t": 3, "p": 1}, "salt_b64": salt}).status_code == 200
+        assert client.post("/api/v1/auth/register-recovery", headers=onb,
+                           json={"wrapped_kek_b64": wrapped, "iv_b64": base64.b64encode(pysecrets.token_bytes(12)).decode()}).status_code == 200
+        assert client.post("/api/v1/auth/recovery/confirm", headers=onb,
+                           json={"confirmed_at": "2026-09-29T00:00:00Z"}).status_code == 200
+        r = client.post("/api/v1/auth/mfa/enroll", headers=onb)
+        assert r.status_code == 200
+        secret = r.json()["data"]["secret"]
+        r = client.post("/api/v1/auth/mfa/verify", headers=onb,
+                        json={"totp_code": pyotp.TOTP(secret).now()})
+        assert r.status_code == 200
+        data = r.json()["data"]
+        assert "backup_codes" in data and data["backup_codes"]
+        assert data.get("access_token"), "full-scope token must be returned"
+        assert data.get("user_id")
+
+        # The token must actually work on user routes (full scope, not onboarding).
+        me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {data['access_token']}"})
+        assert me.status_code == 200
+        assert me.json()["data"]["onboarding_complete"] is True
+
+        # ...and it must NOT satisfy onboarding-scoped routes anymore.
+        re_enroll = client.post("/api/v1/auth/mfa/enroll", headers={"Authorization": f"Bearer {data['access_token']}"})
+        assert re_enroll.status_code == 403
+
+
 class TestB2UnexpectedExceptionEnvelope:
     def test_unhandled_exception_returns_envelope_not_plaintext(self, client: TestClient):
         """A route that raises must still speak {status, data, error}."""
