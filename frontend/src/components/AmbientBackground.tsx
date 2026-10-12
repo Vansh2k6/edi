@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import './ambient-background.css';
 
 /**
- * DESIGN.md 3D direction: a slowly rotating translucent wireframe "vault drum"
- * with a faint node field. Fixed, ambient, very low contrast. Pauses on
+ * DESIGN.md 3D direction: a slowly rotating translucent wireframe "vault
+ * sphere" with a lime core. Fixed, ambient, very low contrast. Pauses on
  * prefers-reduced-motion and hidden tabs. Never interactive.
  */
 export function AmbientBackground({ intensity = 1 }: { intensity?: number }) {
@@ -31,11 +31,11 @@ export function AmbientBackground({ intensity = 1 }: { intensity?: number }) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     mount.appendChild(renderer.domElement);
 
-    // Wireframe vault drum: outer cylinder + inner lime core.
+    // Wireframe vault sphere: outer shell + inner lime core.
     const group = new THREE.Group();
     const lime = new THREE.Color('#7EDB3A');
-    const drum = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.2, 4.2, 6, 24, 1, true),
+    const shell = new THREE.Mesh(
+      new THREE.SphereGeometry(4.2, 28, 20),
       new THREE.MeshBasicMaterial({
         color: 0x2a2a2a,
         wireframe: true,
@@ -52,7 +52,7 @@ export function AmbientBackground({ intensity = 1 }: { intensity?: number }) {
         opacity: 0.1 * intensity,
       }),
     );
-    group.add(drum, core);
+    group.add(shell, core);
     scene.add(group);
 
     // Drifting node field — faint lime points, the "linked chain" idea.

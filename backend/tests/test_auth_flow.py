@@ -202,6 +202,32 @@ def test_password_change(client: TestClient):
     assert client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": "brand-new-password-99"}).status_code == 200
 
 
+def test_mfa_enroll_qr_uri_is_authenticator_scannable(client: TestClient):
+    """T2.5 MFA step: the QR payload must be a Google Authenticator
+    "keychain" otpauth URI carrying the user's email as the account label,
+    so scanning lands a recognizable entry ("PrivacyVault: <email>") in the
+    app. Re-enrolling must rotate the secret in the URI too."""
+    ctx = register_and_verify(client, "qr@example.com")
+    h = {"Authorization": f"Bearer {ctx['onboarding_token']}"}
+
+    r = client.post("/api/v1/auth/mfa/enroll", headers=h)
+    assert r.status_code == 200, r.text
+    data = r.json()["data"]
+    uri = data["qr_uri"]
+    assert uri.startswith("otpauth://totp/")
+    assert "PrivacyVault:qr%40example.com" in uri or "PrivacyVault:qr@example.com" in uri
+    assert f"secret={data['secret']}" in uri
+    assert "issuer=PrivacyVault" in uri
+
+    # Fresh enrollment (abandoned attempt retried) rotates the secret AND
+    # the URI — a stale QR must never verify against the new secret.
+    r2 = client.post("/api/v1/auth/mfa/enroll", headers=h)
+    assert r2.status_code == 200
+    data2 = r2.json()["data"]
+    assert data2["secret"] != data["secret"]
+    assert f"secret={data2['secret']}" in data2["qr_uri"]
+
+
 def test_schema_rejects_user_id_field(client: TestClient):
     """I7: user_id in a body is forbidden by extra=forbid."""
     body = {"email": "idortest@example.com", "password": "long-enough-password", "name": "X", "user_id": "usr_999"}

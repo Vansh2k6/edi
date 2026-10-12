@@ -1,0 +1,62 @@
+/* "Coming soon" placeholder pages — planned-note card + layout-shaped
+   preview. Calm and neutral per DESIGN.md; no dummy data.
+
+   The preview blocks are STATIC: shimmer means "data is loading", and
+   these pages fetch nothing — an endless shimmer would read as stuck. */
+
+.coming-soon {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.coming-soon-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.coming-soon-note {
+  color: var(--color-ink-soft);
+  font-size: var(--text-md);
+  max-width: 60ch;
+}
+
+.coming-soon-preview {
+  opacity: 0.85;
+}
+
+/* Freeze the shimmer for placeholder previews: skeleton blocks keep their
+   geometry but render as quiet static placeholders. */
+.coming-soon-preview.is-static .skeleton {
+  animation: none;
+  background: var(--color-border);
+}
+
+.coming-soon-preview-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.coming-soon-list-row {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: var(--space-4);
+  align-items: center;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.coming-soon-list-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+@media (max-width: 720px) {
+  .coming-soon-list-row {
+    grid-template-columns: 1fr;
+  }
+}

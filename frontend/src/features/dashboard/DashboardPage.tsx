@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from 'react';
 import MetricCard from '../../components/MetricCard';
 import RiskChip from '../../components/RiskChip';
 import { Card } from '../../components/Card';
+import { Skeleton, SkeletonMetrics, SkeletonTable } from '../../components/Skeleton';
 import { RiskBars } from './RiskBars';
 import { listFilesDecrypted, type DecryptedFileRow } from '../vault/upload-pipeline';
 import { syncPipelineToken } from '../auth/unlock';
@@ -83,7 +84,23 @@ export function DashboardPage() {
     void load();
   }, [load]);
 
-  if (loading && !stats) return <p className="page-sub">Loading vault…</p>;
+  // First paint: skeleton layout matching the real dashboard shape.
+  if (loading && !stats) {
+    return (
+      <div aria-busy="true" aria-live="polite">
+        <Skeleton className="skeleton-page-title" />
+        <SkeletonMetrics />
+        <div className="dash-grid">
+          <Card title="Risk distribution">
+            <SkeletonTable rows={4} cols={3} />
+          </Card>
+          <Card title="Recent files">
+            <SkeletonTable rows={5} cols={4} />
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
   if (error) {
     return (
@@ -131,7 +148,9 @@ export function DashboardPage() {
         </Card>
 
         <Card title="Recent files">
-          {recent.length === 0 ? (
+          {loading ? (
+            <SkeletonTable rows={5} cols={4} />
+          ) : recent.length === 0 ? (
             <p className="page-sub">
               No files yet — encrypted uploads from the Files page appear here.
             </p>

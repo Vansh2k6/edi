@@ -231,7 +231,12 @@ def mfa_enroll(user_id: str = Depends(require_onboarding)):
     secret = pyotp.random_base32()
     kv.set(f"totp_secret:{user_id}", base64.b64encode(secret.encode()).decode())
     users.update_user(user_id, mfa_status="pending")
-    uri = pyotp.totp.TOTP(secret).provisioning_uri(name="vault-user", issuer_name="PrivacyVault")
+    # Account label = the user's email, so the entry is recognizable when
+    # several vault accounts share one authenticator app (Google
+    # Authenticator shows "PrivacyVault: <email>").
+    user = users.get_user(user_id)
+    label = user.get("email") if user else "vault-user"
+    uri = pyotp.totp.TOTP(secret).provisioning_uri(name=label, issuer_name="PrivacyVault")
     return envelope({"qr_uri": uri, "secret": secret, "issuer": "PrivacyVault"})
 
 

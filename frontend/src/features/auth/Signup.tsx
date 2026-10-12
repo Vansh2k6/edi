@@ -1,17 +1,24 @@
 /** Sign-up ceremony (T2.5) on the light AuthFrame:
- *  account → OTP → passphrase → Recovery Key → MFA → backup codes.
+ *  account → OTP → passphrase → MFA (scan QR) — 4 steps.
  *
- *  On completion the backend issues a full-scope token (this user just
- *  proved OTP + TOTP — same strength as a login), so we go straight to the
- *  dashboard; Recovery Key + backup codes wait there in a one-time overlay.
+ *  Recovery Key + backup codes are NEVER rendered during signup: the key
+ *  is generated and registered at the passphrase step, the codes arrive
+ *  with the TOTP verification, and both are handed to the one-time
+ *  "Your vault is ready" overlay on the dashboard — the only place they
+ *  are ever displayed (one-time-display invariant, OnboardingSecretsOverlay).
+ *
+ *  On TOTP completion the backend issues a full-scope token (this user
+ *  just proved OTP + TOTP — same strength as a login), so we go straight
+ *  to the dashboard.
  *
  *  Crypto never leaves the browser: setupVault derives PWK → wraps KEK;
  *  only opaque blobs are POSTed (ADR-002 Option A / ADR-003 / I1–I3).
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import AuthFrame from './AuthFrame';
+import QrCodePanel from './QrCodePanel';
 import { pushSecrets } from './oneTimeCodes';
 import { refreshSession } from './session';
 import {
@@ -25,7 +32,7 @@ import {
 } from './api';
 import { setupVault, unlockWithPassphrase } from '../../crypto/vault-keys';
 
-type Step = 'account' | 'otp' | 'passphrase' | 'recovery' | 'mfa' | 'backup';
+type Step = 'account' | 'otp' | 'passphrase' | 'mfa';
 
 const MIN_PASSWORD = 12;
 
@@ -57,14 +64,13 @@ export default function Signup() {
   const [otpInput, setOtpInput] = useState('');
 
   const [passphrase, setPassphrase] = useState('');
-  const [recoveryKey, setRecoveryKey] = useState('');
-  const [recoveryConfirmed, setRecoveryConfirmed] = useState(false);
+  // Recovery Key is generated at the passphrase step but never rendered in
+  // signup — it rides in memory only until the dashboard overlay shows it.
+  const recoveryKeyRef = useRef('');
 
   const [mfaSecret, setMfaSecret] = useState('');
   const [mfaUri, setMfaUri] = useState('');
   const [totpInput, setTotpInput] = useState('');
-  const [backupCodes, setBackupCodes] = useState<string[]>([]);
-  const [codesSaved, setCodesSaved] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -121,40 +127,25 @@ export default function Signup() {
         kdf_params: blobs.kdf_params,
         salt_b64: blobs.salt_b64,
       });
+      // Register the recovery backup WITHOUT displaying it — display
+      // belongs to the dashboard overlay, exactly once.
       await registerRecovery(blobs.recovery_wrapped_kek_b64, blobs.recovery_iv_b64);
       // Both blobs registered: put the KEK in the in-memory holder now so
       // the rest of the ceremony (and the dashboard behind the overlay)
-      // runs unlocked — without this, finish() would bounce to /login.
+      // runs unlocked — without this, navigation would bounce to /login.
       await unlockWithPassphrase(passphrase, {
         wrapped_kek_b64: blobs.wrapped_kek_b64,
         salt_b64: blobs.salt_b64,
         kdf_params: blobs.kdf_params,
       });
-      setRecoveryKey(recoveryKey);
-      setStep('recovery');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Key setup failed');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function submitRecovery(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    if (!recoveryConfirmed) {
-      setError('Confirm you have saved the Recovery Key first');
-      return;
-    }
-    setBusy(true);
-    try {
       await confirmRecovery(new Date().toISOString());
+      recoveryKeyRef.current = recoveryKey;
       const enr = await mfaEnroll();
       setMfaSecret(enr.secret);
       setMfaUri(enr.qr_uri);
       setStep('mfa');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Recovery confirm failed');
+      setError(err instanceof Error ? err.message : 'Key setup failed');
     } finally {
       setBusy(false);
     }
@@ -166,8 +157,14 @@ export default function Signup() {
     setBusy(true);
     try {
       const r = await mfaVerifyEnroll(totpInput);
-      setBackupCodes(r.backup_codes);
-      setStep('backup');
+      // Both secrets leave signup here — pushed for the one-time overlay on
+      // the dashboard, then this component unmounts. They are never rendered
+      // inside the signup ceremony itself.
+      pushSecrets({ recoveryKey: recoveryKeyRef.current, backupCodes: r.backup_codes });
+      // The mfa/verify response carried the full-scope token (active bearer)
+      // and the KEK holder was seeded at the passphrase step — go straight in.
+      await refreshSession();
+      navigate('/vault', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid TOTP code');
     } finally {
@@ -175,20 +172,7 @@ export default function Signup() {
     }
   }
 
-  async function finish() {
-    if (!codesSaved) {
-      setError('Tick the box once your codes are saved');
-      return;
-    }
-    // Both secrets are shown exactly once, together, on the dashboard.
-    pushSecrets({ recoveryKey, backupCodes });
-    // The mfa/verify response carried the full-scope token (active bearer)
-    // and the KEK holder was seeded at the passphrase step — go straight in.
-    await refreshSession();
-    navigate('/vault', { replace: true });
-  }
-
-  const stepIndex = { account: 0, otp: 1, passphrase: 2, recovery: 3, mfa: 4, backup: 5 }[step];
+  const stepIndex = { account: 0, otp: 1, passphrase: 2, mfa: 3 }[step];
 
   return (
     <AuthFrame
@@ -196,9 +180,8 @@ export default function Signup() {
       subtitle={SUBTITLE[step]}
       backTo={step === 'account' ? '/login' : undefined}
       link={{ to: '/login', label: 'Log in' }}
-      progress={stepIndex / 5}
-      progressLabel={`Step ${stepIndex + 1} of 6`}
-      wide={step === 'recovery' || step === 'backup'}
+      progress={stepIndex / 3}
+      progressLabel={`Step ${stepIndex + 1} of 4`}
     >
       {step === 'account' && (
         <form onSubmit={submitAccount}>
@@ -308,31 +291,16 @@ export default function Signup() {
         </form>
       )}
 
-      {step === 'recovery' && (
-        <form onSubmit={submitRecovery}>
-          <p className="auth-note">
-            Shown exactly once. Without it, a forgotten passphrase means permanent vault loss.
-          </p>
-          <div className="auth-keybox tnum" data-testid="recovery-key">
-            {recoveryKey}
-          </div>
-          <label className="auth-check">
-            <input type="checkbox" checked={recoveryConfirmed} onChange={(e) => setRecoveryConfirmed(e.target.checked)} />
-            <span>I have saved it somewhere safe</span>
-          </label>
-          {error && <div className="files-error" role="alert">{error}</div>}
-          <button className="btn btn-primary auth-cta" disabled={busy}>
-            {busy ? 'Confirming…' : 'I saved it — continue'}
-          </button>
-        </form>
-      )}
-
       {step === 'mfa' && (
         <form onSubmit={submitMfa}>
           <p className="auth-note">
-            Add this secret to your authenticator app (Google Authenticator, Aegis, 1Password…):
+            Scan this with your authenticator app (Google Authenticator, Aegis, 1Password…):
           </p>
-          <div className="auth-keybox tnum">{mfaSecret}</div>
+          <QrCodePanel uri={mfaUri} secret={mfaSecret} />
+          <div className="auth-field">
+            <span className="auth-label">Or enter the setup key manually</span>
+            <div className="auth-keybox tnum">{mfaSecret}</div>
+          </div>
           <p className="auth-note auth-uri tnum">{mfaUri}</p>
           <label className="auth-field">
             <span className="auth-label">6-digit code from the app</span>
@@ -354,25 +322,6 @@ export default function Signup() {
         </form>
       )}
 
-      {step === 'backup' && (
-        <div>
-          <p className="auth-note">Each code works once, in place of a TOTP code:</p>
-          <div className="auth-codes-grid">
-            {backupCodes.map((c) => (
-              <span key={c} className="auth-code-chip tnum">{c}</span>
-            ))}
-          </div>
-          <label className="auth-check">
-            <input type="checkbox" checked={codesSaved} onChange={(e) => setCodesSaved(e.target.checked)} />
-            <span>I have saved my backup codes</span>
-          </label>
-          {error && <div className="files-error" role="alert">{error}</div>}
-          <button className="btn btn-primary auth-cta" onClick={() => void finish()}>
-            Finish — go to my vault
-          </button>
-        </div>
-      )}
-
       {step === 'account' && (
         <p className="auth-switch">
           Already registered? <Link to="/login">Log in</Link>
@@ -386,18 +335,14 @@ const TITLE: Record<Step, string> = {
   account: 'Create Your Account',
   otp: 'Verify Your Email',
   passphrase: 'Choose Your Vault Passphrase',
-  recovery: 'Save Your Recovery Key',
   mfa: 'Add Two-Factor Auth',
-  backup: 'Save Your Backup Codes',
 };
 
 const SUBTITLE: Record<Step, string> = {
   account: 'One vault for your most sensitive documents.',
   otp: 'We sent a 6-digit code to your email.',
   passphrase: 'This is separate from your login password.',
-  recovery: 'The only way back if you ever lose your passphrase.',
   mfa: 'A second factor on every sign-in.',
-  backup: 'Shown exactly once — store them offline.',
 };
 
 function Eye() {

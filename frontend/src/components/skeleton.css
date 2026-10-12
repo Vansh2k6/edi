@@ -1,0 +1,81 @@
+/* Skeleton shimmer primitives — shapes mirror real UI so loading feels
+   like the page arriving, not a spinner. All values from tokens.css. */
+
+.skeleton {
+  display: block;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    90deg,
+    var(--color-border) 0%,
+    var(--color-surface-warm) 50%,
+    var(--color-border) 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* Metric card skeleton */
+.skeleton-metric-value {
+  height: 2.25rem; /* --text-metric line */
+  width: 55%;
+  margin-bottom: var(--space-2);
+}
+
+.skeleton-metric-label {
+  height: 0.8125rem;
+  width: 40%;
+}
+
+/* Table skeleton (dashboard recent files) */
+.skeleton-table {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.skeleton-table-row {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.skeleton-table-cell {
+  height: 0.875rem;
+}
+
+/* Text skeleton */
+.skeleton-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.skeleton-line {
+  height: 0.8125rem;
+}
+
+/* Page-frame skeleton */
+.skeleton-page-title {
+  height: 1.75rem; /* --text-2xl */
+  width: 200px;
+  margin-bottom: var(--space-5);
+}
+
+.skeleton-panel {
+  border-radius: var(--radius-lg);
+}
+
+/* Reduced motion: static blocks, no shimmer sweep. */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}

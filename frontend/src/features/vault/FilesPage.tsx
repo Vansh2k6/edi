@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CATEGORY_RISK_TIER, type PiiCategory } from './categories';
 import { RiskChip } from '../../components/RiskChip';
 import { StatusChip } from '../../components/StatusChip';
+import { SkeletonTable } from '../../components/Skeleton';
 import {
   uploadFile,
   downloadAndDecrypt,
@@ -125,7 +126,9 @@ export default function FilesPage() {
       )}
 
       {loading ? (
-        <div className="files-empty">Loading…</div>
+        <div className="card files-card" aria-busy="true" aria-live="polite">
+          <SkeletonTable rows={6} cols={5} />
+        </div>
       ) : visible.length === 0 ? (
         <div className="files-empty">
           <p className="files-empty-title">No files yet</p>

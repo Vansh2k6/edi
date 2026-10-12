@@ -10,6 +10,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 
 import { AmbientBackground } from '../components/AmbientBackground';
+import { SkeletonPage } from '../components/Skeleton';
 import { useLiveSession } from '../features/auth/session';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
@@ -22,11 +23,13 @@ export default function AppShell() {
   const onAuthPage = location.pathname === '/login' || location.pathname === '/signup';
 
   if (loading && !onAuthPage) {
+    // Bare sidebar-less skeleton: the session is still resolving, so the
+    // chrome itself can't render yet — shimmer the page frame instead.
     return (
       <div className="shell">
         <div className="main">
           <main className="content">
-            <p className="page-sub">Loading session…</p>
+            <SkeletonPage withMetrics />
           </main>
         </div>
       </div>
