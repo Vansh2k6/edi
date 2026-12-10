@@ -48,6 +48,9 @@ export default function App() {
         <Route path="/alerts" element={<Placeholder title="Alerts — Phase 5" />} />
         <Route path="/settings" element={<Placeholder title="Settings" />} />
         <Route path="/admin" element={<Placeholder title="Admin Overview" />} />
+        <Route path="/admin/users" element={<Placeholder title="Admin Users" />} />
+        <Route path="/admin/fl" element={<Placeholder title="Federated Learning" />} />
+        <Route path="/admin/audit" element={<Placeholder title="Admin Audit" />} />
         <Route path="*" element={<Placeholder title="Not Found" />} />
       </Route>
     </Routes>

@@ -7,7 +7,9 @@ describe('RecoveryKeyScreen', () => {
   it('shows the grouped key and explains one-time display', () => {
     render(<RecoveryKeyScreen onDone={vi.fn()} />);
     expect(screen.getByText(/shown exactly once/i)).toBeInTheDocument();
-    expect(screen.getByTestId('recovery-key')).toHaveTextContent('3F9A');
+    // Placeholder dots, never a fabricated-looking key value.
+    expect(screen.getByTestId('recovery-key')).toHaveTextContent('····');
+    expect(screen.getByTestId('recovery-key')).not.toHaveTextContent(/[0-9A-F]/);
   });
 
   it('locks Continue until the confirmation is checked', async () => {

@@ -1,0 +1,111 @@
+name: privacy-vault
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    profiles: ["core", "full"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vault}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vault-dev-only}
+      POSTGRES_DB: ${POSTGRES_DB:-vault}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["core", "full"]
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+
+  minio:
+    image: minio/minio:latest
+    profiles: ["core", "full"]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio12345}
+    volumes:
+      - miniodata:/data
+
+  vault:
+    image: hashicorp/vault:1.16
+    profiles: ["core", "full"]
+    cap_add: [IPC_LOCK]
+    environment:
+      VAULT_ADDR: "http://127.0.0.1:8200"
+    volumes:
+      - ./vault/config.hcl:/vault/config/config.hcl:ro
+      - vaultdata:/vault/file
+    command: server -config=/vault/config/config.hcl
+    # Persistent raft/file storage per ADR-004. Never dev-mode (-dev).
+
+  backend:
+    build: ../backend
+    profiles: ["core", "full"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-vault}:${POSTGRES_PASSWORD:-vault-dev-only}@postgres:5432/${POSTGRES_DB:-vault}
+      REDIS_URL: redis://redis:6379/0
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+  frontend:
+    build: ../frontend
+    profiles: ["core", "full"]
+
+  nginx:
+    image: nginx:1.27-alpine
+    profiles: ["core", "full"]
+    depends_on: [backend, frontend]
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+
+  celery-worker:
+    build: ../backend
+    profiles: ["full"]
+    depends_on: [redis, postgres]
+    command: celery -A app.workers.celery_app worker --loglevel=info
+
+  celery-beat:
+    build: ../backend
+    profiles: ["full"]
+    depends_on: [redis]
+    command: celery -A app.workers.celery_app beat --loglevel=info
+
+  clamav:
+    image: clamav/clamav:latest
+    profiles: ["full"]
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    profiles: ["full"]
+    ports:
+      - "8025:8025"
+
+  fl-node-1:
+    build: ../fl
+    profiles: ["full"]
+  fl-node-2:
+    build: ../fl
+    profiles: ["full"]
+  fl-node-3:
+    build: ../fl
+    profiles: ["full"]
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
+  vaultdata:

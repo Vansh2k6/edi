@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import CeremonyScreen from './CeremonyScreen';
 
-/** Demo key. Real flow generates a 256-bit key client-side (PRD §5.1). */
-const DEMO_KEY =
-  '3F9A K7C2 B1E8 44D0 9C6F 27B5 E8A1 5D34 90FE 6B2C 71AD C803 4E92 5F17 B36A D0E8';
+/** Placeholder glyph run — NOT a real key. The live signup ceremony mints and
+ *  displays a genuine 256-bit Recovery Key client-side (PRD §5.1); a screen
+ *  without that value must never render a fabricated-looking one. */
+const PLACEHOLDER_KEY =
+  '···· ···· ···· ···· ···· ···· ···· ···· ···· ···· ···· ···· ···· ···· ···· ····';
 
 export function RecoveryKeyScreen({ onDone }: { onDone: () => void }) {
   const [confirmed, setConfirmed] = useState(false);
@@ -15,7 +17,7 @@ export function RecoveryKeyScreen({ onDone }: { onDone: () => void }) {
       note="This key is shown exactly once and is never stored on the platform. If you lose your passphrase, this is the only way back into your vault."
     >
       <div className="recovery-key" data-testid="recovery-key">
-        {DEMO_KEY}
+        {PLACEHOLDER_KEY}
       </div>
       <label className="ceremony-confirm">
         <input
