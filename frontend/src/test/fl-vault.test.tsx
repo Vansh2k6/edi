@@ -128,7 +128,6 @@ describe('C2 effect measurement (one extra live Medical row)', () => {
     const l2 = Math.sqrt(deltas.reduce((s, v) => s + v * v, 0));
     const linf = Math.max(...deltas.map(Math.abs));
     // Reported numbers (visible in test output); defaults tuned, never faked.
-    // eslint-disable-next-line no-console
     console.log(
       `[C2] base_rows=${DEFAULT_BASE_ROWS} live_weight=${DEFAULT_LIVE_WEIGHT} ` +
         `||dw||_2=${l2.toFixed(6)} ||dw||_inf=${linf.toFixed(6)} target>=0.002`,
@@ -189,8 +188,17 @@ describe('D4 vault node page through a simulated session', () => {
     const { setAuth } = await import('../features/auth/api');
     setAuth({ userId: 'usr_1', accessToken: token });
 
-    const fetchMock = vi.fn(async (url: string | URL) => {
+    let consented = false;
+    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
       const u = String(url);
+      if (u.endsWith('/vault-consent')) {
+        if (init?.method === 'POST') consented = true;
+        if (init?.method === 'DELETE') consented = false;
+        return new Response(JSON.stringify({ status: 'success', data: { consent: consented, profile: 'hospital' }, error: null }), { status: 200 });
+      }
+      if (u.endsWith('/vault-join')) {
+        return new Response(JSON.stringify({ status: 'success', data: { status: 'ready', code: 'ONE-USE-PARTICIPANT-TICKET', session_id: 'session-test', profile: 'hospital', n_train: 320 }, error: null }), { status: 200 });
+      }
       if (u.endsWith('/vault-rows')) {
         return new Response(
           JSON.stringify({
@@ -235,17 +243,12 @@ describe('D4 vault node page through a simulated session', () => {
       </VaultNodeProvider>,
     );
 
-    // Consent then join as hospital.
+    // Consent alone automatically obtains a participant ticket and joins.
     const consentBtn = await screen.findByRole('button', { name: /I agree/i });
     const { fireEvent } = await import('@testing-library/react');
     fireEvent.click(consentBtn);
-    await waitFor(() => expect(screen.getByText(/Consent recorded/i)).toBeInTheDocument());
-
-    const codeInput = screen.getByPlaceholderText(/8-character code/i);
-    fireEvent.change(codeInput, { target: { value: 'ABCD1234' } });
-    const profileSelect = screen.getByLabelText('Profile');
-    fireEvent.change(profileSelect, { target: { value: 'hospital' } });
-    fireEvent.click(screen.getByRole('button', { name: /Join session/i }));
+    await waitFor(() => expect(FakeWebSocket.instances.length).toBeGreaterThan(0));
+    expect(screen.queryByRole('button', { name: /Join session/i })).not.toBeInTheDocument();
 
     const ws = FakeWebSocket.instances[FakeWebSocket.instances.length - 1] as FakeWebSocket;
     expect(ws).toBeDefined();

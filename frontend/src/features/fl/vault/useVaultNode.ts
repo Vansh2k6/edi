@@ -90,6 +90,7 @@ export function useVaultNode(): VaultNodePublic {
   const [trainingRound, setTrainingRound] = useState<number | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const connectionEpoch = useRef(0);
   const profileRef = useRef<string>('bank');
   const seedRef = useRef<number>(42);
   const configRef = useRef<Record<string, unknown>>({});
@@ -99,6 +100,8 @@ export function useVaultNode(): VaultNodePublic {
   const pendingEventsRef = useRef<number>(0);
 
   const onRoundStart = useCallback(async (frame: RoundStartFrame, rawBytes: number) => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    const epoch = connectionEpoch.current;
     const profileName = profileRef.current;
     const profile = PROFILES[profileName];
     if (!profile) return;
@@ -122,6 +125,7 @@ export function useVaultNode(): VaultNodePublic {
       try {
         const fetched = await fetchVaultRows();
         rows = fetched.rows;
+        if (epoch !== connectionEpoch.current) return;
       } catch (e) {
         if (e instanceof VaultApiError && e.status === 401) {
           setStatus('sign-in-again');
@@ -160,6 +164,7 @@ export function useVaultNode(): VaultNodePublic {
           global_mae_on_local_val: Math.max(0, result.globalMaeOnLocalVal),
         },
       });
+      if (epoch !== connectionEpoch.current) return;
       pendingSentRef.current.set(frame.round, sent);
       wsRef.current?.send(new TextDecoder().decode(sent));
 
@@ -173,11 +178,13 @@ export function useVaultNode(): VaultNodePublic {
         lastRound: frame.round,
       });
     } catch {
-      setJoinError('Training failed on this device.');
+      if (epoch === connectionEpoch.current) setJoinError('Training failed on this device.');
     } finally {
-      busyRef.current = false;
-      setTrainingRound(null);
-      setStatus((prev) => (prev === 'training' ? 'connected' : prev));
+      if (epoch === connectionEpoch.current) {
+        busyRef.current = false;
+        setTrainingRound(null);
+        setStatus((prev) => (prev === 'training' ? 'connected' : prev));
+      }
     }
   }, []);
 
@@ -186,6 +193,8 @@ export function useVaultNode(): VaultNodePublic {
 
   const join = useCallback(
     ({ code, profile, nTrain }: VaultNodeJoinOptions) => {
+      connectionEpoch.current += 1;
+      busyRef.current = false;
       profileRef.current = profile;
       pendingSentRef.current.clear();
       setJoinError(null);
@@ -203,6 +212,7 @@ export function useVaultNode(): VaultNodePublic {
       const ws = new WebSocket(wsUrl('node'));
       wsRef.current = ws;
       ws.onopen = () => {
+        if (wsRef.current !== ws) return;
         const hello = encodeHello({
           type: 'hello',
           code,
@@ -220,6 +230,7 @@ export function useVaultNode(): VaultNodePublic {
         );
       };
       ws.onmessage = (ev) => {
+        if (wsRef.current !== ws || ws.readyState !== WebSocket.OPEN) return;
         const decoded = decodeFrame(String(ev.data));
         if ('error' in decoded) return;
         const frame = decoded.frame;
@@ -276,15 +287,17 @@ export function useVaultNode(): VaultNodePublic {
         void receiptFromEvent;
       };
       ws.onclose = () => {
+        if (wsRef.current !== ws) return;
         setConnected(false);
         setStatus((prev) => (prev === 'closed' ? prev : 'idle'));
       };
-      ws.onerror = () => setConnected(false);
+      ws.onerror = () => { if (wsRef.current === ws) setConnected(false); };
     },
     [onRoundStart],
   );
 
   const leave = useCallback(() => {
+    connectionEpoch.current += 1;
     setStatus('closed');
     if (wsRef.current) {
       try {
@@ -295,6 +308,7 @@ export function useVaultNode(): VaultNodePublic {
       wsRef.current = null;
     }
     setConnected(false);
+    wsRef.current = null;
     pendingSentRef.current.clear();
   }, []);
 
@@ -321,6 +335,7 @@ export function useVaultNode(): VaultNodePublic {
 
   useEffect(
     () => () => {
+      connectionEpoch.current += 1;
       try {
         wsRef.current?.close();
       } catch {

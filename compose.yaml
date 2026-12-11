@@ -1,0 +1,38 @@
+name: privacy-vault
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      VAULT_SERVE_SPA: '1'
+      VAULT_DB_BACKEND: sqlite
+      VAULT_BLOB_BACKEND: filesystem
+      VAULT_DATA_DIR: /app/data
+      VAULT_MAIL_BACKEND: smtp
+      VAULT_SMTP_HOST: mailhog
+      VAULT_SMTP_PORT: '1025'
+    ports:
+      - '8000:8000'
+    volumes:
+      - vault-data:/app/data
+    depends_on:
+      - mailhog
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    restart: unless-stopped
+    environment:
+      MH_STORAGE: maildir
+      MH_MAILDIR_PATH: /maildir
+    volumes:
+      - mail-data:/maildir
+    ports:
+      - '127.0.0.1:8025:8025'
+volumes:
+  vault-data:
+  mail-data:

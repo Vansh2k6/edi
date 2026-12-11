@@ -8,7 +8,10 @@
  *  - Sign out calls /auth/logout (blacklists the jti) and clears memory.
  */
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { lockVault as lockKeys } from '../crypto/vault-keys';
+import { clearInMemoryShareUrls } from '../features/sharing/api';
+import { refreshSession } from '../features/auth/session';
 
 import { getShellChipState, subscribeShellChip } from '../features/fl/vault/notify';
 
@@ -37,6 +40,7 @@ function LearningChip() {
 export default function AppShell() {
   const { me, unlocked, loading, signOut } = useLiveSession();
   const location = useLocation();
+  const navigate = useNavigate();
   // Auth ceremonies render bare without sidebar/topbar.
   const onAuthPage =
     location.pathname === '/login' ||
@@ -46,6 +50,11 @@ export default function AppShell() {
   const onBareRoute =
     location.pathname === '/fl/live' ||
     location.pathname === '/fl/node' ||
+    location.pathname === '/fl/head' ||
+    location.pathname === '/fl/logs' ||
+    location.pathname === '/terms' ||
+    location.pathname === '/privacy' ||
+    location.pathname === '/unlock' ||
     location.pathname.startsWith('/share/');
 
   if (onBareRoute) {
@@ -78,7 +87,7 @@ export default function AppShell() {
     <>
       <AmbientBackground intensity={0.6} />
       <Suspense fallback={null}>
-        <VaultNodeProvider>
+        <VaultNodeProvider enabled={unlocked}>
           <div className="shell">
         <Sidebar isAdmin={me.role === 'admin'} />
         <div className="main">
@@ -88,7 +97,11 @@ export default function AppShell() {
             email={me.email}
             unlocked={unlocked}
             onLockToggle={() => {
-              window.location.assign('/login'); // unlock lives in the ceremony
+              if (unlocked) {
+                lockKeys();
+                clearInMemoryShareUrls();
+                refreshSession();
+              } else navigate('/unlock');
             }}
             onSignOut={() => void signOut()}
           />

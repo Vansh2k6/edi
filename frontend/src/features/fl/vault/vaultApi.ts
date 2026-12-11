@@ -72,6 +72,23 @@ export function giveVaultConsent(profile: string): Promise<{ consent: boolean; p
   return call('/vault-consent', { method: 'POST', body: JSON.stringify({ profile }) });
 }
 
+export function getVaultConsent(): Promise<{ consent: boolean; profile: string | null }> {
+  return call('/vault-consent');
+}
+
+export function withdrawVaultConsent(): Promise<{ consent: boolean }> {
+  return call('/vault-consent', { method: 'DELETE' });
+}
+
+export type AutoJoinResponse =
+  | { status: 'ready'; session_id: string; profile: string; code: string; n_train: number }
+  | { status: 'waiting'; reason: string }
+  | { status: 'active_elsewhere' };
+
+export function requestVaultParticipation(): Promise<AutoJoinResponse> {
+  return call('/vault-join', { method: 'POST' });
+}
+
 /** GET /fl/vault-rows: caller's own feature rows only. Never logged. */
 export function fetchVaultRows(): Promise<VaultRowsResponse> {
   return call('/vault-rows');

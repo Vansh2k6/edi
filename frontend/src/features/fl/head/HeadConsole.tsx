@@ -46,7 +46,7 @@ const FEATURES = [
   'has_long_expiry_share',
 ] as const;
 
-export default function HeadConsole({ initialTab = 'Network' }: { initialTab?: Tab }) {
+export default function HeadConsole({ initialTab = 'Network', headToken }: { initialTab?: Tab; headToken?: () => string | null }) {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -73,6 +73,7 @@ export default function HeadConsole({ initialTab = 'Network' }: { initialTab?: T
   }, []);
   const isAdmin = me?.role === 'admin';
 
+  if (headToken) return <HeadConsoleInner ownerId="simulation-head" initialTab={initialTab} getToken={headToken} />;
   if (loading) {
     return (
       <main className="fl-shell">
@@ -111,9 +112,9 @@ export function HeadTabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) 
   );
 }
 
-function HeadConsoleInner({ ownerId, initialTab }: { ownerId: string; initialTab: Tab }) {
-  const stream = useHeadStream(() => getAuth().accessToken);
-  const { state, connected, error, sessionId, joinCode, audienceToken } = stream;
+function HeadConsoleInner({ ownerId, initialTab, getToken }: { ownerId: string; initialTab: Tab; getToken?: () => string | null }) {
+  const stream = useHeadStream(getToken ?? (() => getAuth().accessToken));
+  const { state, connected, error, sessionId, joinCode, audienceToken, fetchLedger } = stream;
   const toasts = useToasts();
   const [tab, setTab] = useState<Tab>(initialTab);
   useEffect(() => {
@@ -122,6 +123,8 @@ function HeadConsoleInner({ ownerId, initialTab }: { ownerId: string; initialTab
   const [revoking, setRevoking] = useState(false);
   const [artifactStatus, setArtifactStatus] = useState<string | null>(null);
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
+  const [ledgerBodies, setLedgerBodies] = useState<string[] | undefined>();
+  const [fetchedLedgerHead, setFetchedLedgerHead] = useState<string | null>(null);
   const [rogued, setRogued] = useState<Record<string, boolean>>({});
   const seenIn = useRef(0);
   const seenOut = useRef(0);
@@ -159,18 +162,29 @@ function HeadConsoleInner({ ownerId, initialTab }: { ownerId: string; initialTab
           unknown
         >;
         setArtifactStatus(
-          art.hmac ? 'HMAC present — verified by the server on read' : 'HMAC missing',
+          art.hmac ? 'HMAC present — server-generated signature' : 'HMAC missing',
         );
         setStateArtifact(art, metrics);
       }
-      const log = await stream.fetchLedger(sessionId);
-      if (!cancelled && log) setLedgerEntries(log.entries as LedgerEntry[]);
     })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, state.status]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    let cancelled = false;
+    void fetchLedger(sessionId).then(log => {
+      if (!cancelled && log) {
+        setLedgerEntries(log.entries as LedgerEntry[]);
+        setLedgerBodies(log.canonical_bodies);
+        setFetchedLedgerHead(log.head);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [sessionId, state.status, state.weightsIn.length, state.weightsOut.length, fetchLedger]);
 
   const [artifactJson, setArtifactJson] = useState<Record<string, unknown> | null>(null);
   const [artifactMetrics, setArtifactMetrics] = useState<{ mae: number; r2: number; acc: number } | null>(null);
@@ -217,12 +231,18 @@ function HeadConsoleInner({ ownerId, initialTab }: { ownerId: string; initialTab
   const nodesForTopology = nodeCards.map((n) => ({ nodeId: n.nodeId, profile: n.profile }));
   const lastAggRound = state.aggregated.length ? state.aggregated[state.aggregated.length - 1]!.round : null;
 
-  const [mode, setMode] = useState<'rounds' | 'live'>('rounds');
+  const [mode, setMode] = useState<'rounds' | 'live'>('live');
   const onCreate = async () => {
-    await stream.startSession({ rounds: 15, min_nodes: 2, quorum: 'strict', seed: 42 });
+    await stream.startSession({ mode, rounds: 15, min_nodes: mode === 'live' ? 1 : 2, quorum: 'strict', seed: 42 });
   };
   const onStart = () => sessionId && void stream.control('start', sessionId);
   const onAbort = () => sessionId && void stream.control('abort', sessionId);
+  const onRunRound = async () => {
+    if (!sessionId) return;
+    if (await stream.control('start', sessionId)) await stream.control('run-round', sessionId);
+  };
+  const onStop = () => sessionId && void stream.control('stop', sessionId);
+  const connectedCount = nodeCards.filter(node => node.status === 'connected').length;
   const onRevoke = async () => {
     if (!sessionId) return;
     setRevoking(true);
@@ -265,8 +285,8 @@ function HeadConsoleInner({ ownerId, initialTab }: { ownerId: string; initialTab
             aria-label="Session mode"
           >
             <option value="rounds">Rounds</option>
-            <option value="live" disabled>
-              Live (after Phase C)
+            <option value="live">
+              Live — automatic consent-based learning
             </option>
           </select>
         </div>
@@ -274,13 +294,18 @@ function HeadConsoleInner({ ownerId, initialTab }: { ownerId: string; initialTab
           <button type="button" className="fl-touch" onClick={() => void onCreate()}>
             Create session
           </button>
-          <button type="button" className="fl-touch" onClick={onStart} disabled={!sessionId}>
+          <button type="button" className="fl-touch" onClick={onStart} disabled={!sessionId || connectedCount === 0 || state.status === 'running'}>
             Start
           </button>
+          {(state.config?.mode ?? mode) === 'live' && <>
+            <button type="button" className="fl-touch" onClick={() => void onRunRound()} disabled={!sessionId || connectedCount === 0 || state.status === 'done'}>Run round now</button>
+            <button type="button" className="fl-touch" onClick={onStop} disabled={!sessionId || state.status !== 'running'}>Stop and save model</button>
+          </>}
           <button type="button" className="fl-touch" onClick={onAbort} disabled={!sessionId}>
             Abort
           </button>
         </div>
+        <p className="fl-muted">Live sessions accept consenting users automatically. The first participant starts a round; file actions trigger subsequent rounds. One participant demonstrates the protocol; add more devices to demonstrate multi-party averaging.</p>
         <h4>Add a simulated node</h4>
         <div className="fl-actions">
           {PROFILES.map((p) => (
@@ -341,7 +366,7 @@ function HeadConsoleInner({ ownerId, initialTab }: { ownerId: string; initialTab
     <>
       <section aria-label="Transfer ledger" className="fl-panel">
         <h3>Transfer ledger</h3>
-        <TransferLedger entries={ledgerEntries} head={state.ledgerHead} />
+        <TransferLedger entries={ledgerEntries} head={fetchedLedgerHead} canonicalBodies={ledgerBodies} />
       </section>
       <section aria-label="Masked view" className="fl-panel">
         <h3>Masked view (Phase 5)</h3>
@@ -362,6 +387,7 @@ function HeadConsoleInner({ ownerId, initialTab }: { ownerId: string; initialTab
     <>
       <section aria-label="Three curves" className="fl-panel">
         <h3>Accuracy — three curves</h3>
+        <p className="fl-muted">Live-session evaluation uses synthetic data and refreshes when participant profiles change. Baselines exclude live vault rows.</p>
         <ThreeCurves
           federated={fedPoints}
           localMean={localMeanPoints}

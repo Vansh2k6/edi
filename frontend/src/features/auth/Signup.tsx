@@ -8,8 +8,10 @@
  *  Crypto never leaves the browser: setupVault derives PWK → wraps KEK;
  *  only opaque blobs are POSTed (ADR-002 Option A / ADR-003 / I1–I3).
  */
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+
+const AuthenticatorQr = lazy(() => import('../../components/QrCode'));
 
 import AuthFrame from './AuthFrame';
 import { pushSecrets } from './oneTimeCodes';
@@ -53,7 +55,6 @@ export default function Signup() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [devOtp, setDevOtp] = useState('');
   const [otpInput, setOtpInput] = useState('');
 
   const [passphrase, setPassphrase] = useState('');
@@ -81,8 +82,7 @@ export default function Signup() {
     setBusy(true);
     try {
       const name = [firstName, lastName].filter(Boolean).join(' ').trim();
-      const r = await register({ email, password, name });
-      setDevOtp(r.dev_otp); // dev convenience until SMTP lands
+      await register({ email, password, name });
       setStep('otp');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed');
@@ -261,8 +261,8 @@ export default function Signup() {
       {step === 'otp' && (
         <form onSubmit={submitOtp}>
           <p className="auth-note">
-            Dev mode: your OTP is <strong className="tnum">{devOtp}</strong> (email delivery lands
-            with SMTP/MailHog).
+            Check your email for the six-digit verification code. In this local demo,
+            the Head PC captures email in MailHog at http://localhost:8025.
           </p>
           <label className="auth-field">
             <span className="auth-label">6-digit code</span>
@@ -333,7 +333,9 @@ export default function Signup() {
             Add this secret to your authenticator app (Google Authenticator, Aegis, 1Password…):
           </p>
           <div className="auth-keybox tnum">{mfaSecret}</div>
-          <p className="auth-note auth-uri tnum">{mfaUri}</p>
+          <Suspense fallback={<p className="auth-note">Preparing authenticator QR…</p>}>
+            <AuthenticatorQr value={mfaUri} label="Scan to add Privacy Vault to your authenticator" />
+          </Suspense>
           <label className="auth-field">
             <span className="auth-label">6-digit code from the app</span>
             <input
@@ -356,7 +358,7 @@ export default function Signup() {
 
       {step === 'backup' && (
         <div>
-          <p className="auth-note">Each code works once, in place of a TOTP code:</p>
+          <p className="auth-note">Save these backup/recovery codes. Each works once for MFA sign-in or password recovery with an emailed code:</p>
           <div className="auth-codes-grid">
             {backupCodes.map((c) => (
               <span key={c} className="auth-code-chip tnum">{c}</span>

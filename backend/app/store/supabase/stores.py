@@ -15,6 +15,7 @@ All sync Protocol methods dispatch through the shared AsyncBridge onto a
 private background loop; one bridge per process serializes DB work like the
 in-memory mode did.
 """
+
 from __future__ import annotations
 
 import hmac
@@ -33,10 +34,24 @@ SHARE_ID_RE = re.compile(r"^shr_[0-9a-f]{16}$")
 
 # Columns mirrored between records and rows (keeps dict<->row mapping in one place).
 _FILE_COLS = (
-    "data_id", "owner_id", "object_key", "category", "auto_category", "confidence",
-    "mismatch_flag", "size_bytes", "filename_ct_b64", "filename_iv_b64",
-    "wrapped_dek_b64", "iv_b64", "checksum_sha256", "status", "risk_score",
-    "risk_category", "uploaded_at", "content_type",
+    "data_id",
+    "owner_id",
+    "object_key",
+    "category",
+    "auto_category",
+    "confidence",
+    "mismatch_flag",
+    "size_bytes",
+    "filename_ct_b64",
+    "filename_iv_b64",
+    "wrapped_dek_b64",
+    "iv_b64",
+    "checksum_sha256",
+    "status",
+    "risk_score",
+    "risk_category",
+    "uploaded_at",
+    "content_type",
 )
 
 
@@ -106,9 +121,7 @@ class SupabaseUserStore(_PgBase):
         params: dict = {"u": user_id}
         for k, v in fields.items():
             name = f"f{len(params)}"
-            params[name] = (
-                json.dumps(v) if k == "backup_code_hashes" else _coerce_bool(k, v)
-            )
+            params[name] = json.dumps(v) if k == "backup_code_hashes" else _coerce_bool(k, v)
             cols.append(f"{k} = :{name}")
         if not cols:
             return await self._get(user_id)
@@ -139,6 +152,32 @@ class SupabaseUserStore(_PgBase):
 
     def update_user(self, user_id: str, **fields) -> dict | None:
         return self._bridge.run_fn(lambda: self._update(user_id, fields))
+
+    async def _consume_backup_code(self, user_id: str, code_hash: str) -> bool:
+        # Compare-and-swap is atomic in both PostgreSQL and the SQLite test seam.
+        for _ in range(3):
+            rows = await self._run(
+                "SELECT backup_code_hashes FROM app_user WHERE user_id = :u", {"u": user_id}
+            )
+            if not rows:
+                return False
+            original = rows[0]._mapping["backup_code_hashes"]  # noqa: SLF001
+            codes = json.loads(original or "[]")
+            match = next((c for c in codes if hmac.compare_digest(c, code_hash)), None)
+            if match is None:
+                return False
+            codes.remove(match)
+            changed = await self._run(
+                "UPDATE app_user SET backup_code_hashes = :new WHERE user_id = :u "
+                "AND backup_code_hashes = :old RETURNING user_id",
+                {"u": user_id, "new": json.dumps(codes), "old": original},
+            )
+            if changed:
+                return True
+        return False
+
+    def consume_backup_code(self, user_id: str, code_hash: str) -> bool:
+        return self._bridge.run_fn(lambda: self._consume_backup_code(user_id, code_hash))
 
     async def _list_users(self) -> list[dict]:
         rows = await self._run("SELECT * FROM app_user ORDER BY created_at DESC", {})
@@ -246,9 +285,7 @@ class SupabaseKVStore(_PgBase):
         self._run = run
 
     async def _get(self, key: str) -> str | None:
-        rows = await self._run(
-            "SELECT value, expires_at FROM kv_entry WHERE key = :k", {"k": key}
-        )
+        rows = await self._run("SELECT value, expires_at FROM kv_entry WHERE key = :k", {"k": key})
         if not rows:
             return None
         exp = rows[0]._mapping["expires_at"]  # noqa: SLF001
@@ -396,7 +433,8 @@ class SupabaseFileRegistry(_PgBase):
         # Column names come from **fields (internal API, not user input);
         # every value is a bound parameter — S608 is a false positive here.
         rows = await self._run(
-            "UPDATE vault_file SET " + ", ".join(cols)  # noqa: S608
+            "UPDATE vault_file SET "  # noqa: S608 - columns are internal, values are bound
+            + ", ".join(cols)
             + " WHERE data_id = :d RETURNING *",
             params,
         )
@@ -416,7 +454,10 @@ class SupabaseFileRegistry(_PgBase):
         return self._bridge.run_fn(lambda: self._get_owned(data_id, owner_id))
 
     def list_owned(
-        self, owner_id: str, category: str | None = None, status: str | None = None,
+        self,
+        owner_id: str,
+        category: str | None = None,
+        status: str | None = None,
         sort: str = "-uploaded_at",
     ) -> list[dict]:
         return self._bridge.run_fn(lambda: self._list_owned(owner_id, category, status, sort))
@@ -474,12 +515,18 @@ class SupabaseShareStore(_PgBase):
                 "last_accessed_at, created_at) "
                 "VALUES (:s, :o, :h, :p, :rl, :am, :e, :r, :ca, :a, :ld, :la, :c)",
                 {
-                    "s": share_id, "o": record["owner_id"],
-                    "h": record["share_key_hash"], "p": record["permission_type"],
-                    "rl": record["recipient_label"], "am": record["access_mode"],
-                    "e": record["expires_at"], "r": record["revoked_at"],
-                    "ca": record["consumed_at"], "a": record["access_count"],
-                    "ld": record["last_device"], "la": record["last_accessed_at"],
+                    "s": share_id,
+                    "o": record["owner_id"],
+                    "h": record["share_key_hash"],
+                    "p": record["permission_type"],
+                    "rl": record["recipient_label"],
+                    "am": record["access_mode"],
+                    "e": record["expires_at"],
+                    "r": record["revoked_at"],
+                    "ca": record["consumed_at"],
+                    "a": record["access_count"],
+                    "ld": record["last_device"],
+                    "la": record["last_accessed_at"],
                     "c": record["created_at"],
                 },
             )
@@ -705,9 +752,7 @@ class SupabaseAuditStore(_PgBase):
         payload_str: str,
         hmac_key: bytes,
     ) -> dict:
-        rows = await self._run(
-            "SELECT seq, hmac FROM audit_trail ORDER BY seq DESC LIMIT 1", {}
-        )
+        rows = await self._run("SELECT seq, hmac FROM audit_trail ORDER BY seq DESC LIMIT 1", {})
         if rows:
             seq = int(rows[0]._mapping["seq"]) + 1  # noqa: SLF001
             prev_hmac = rows[0]._mapping["hmac"]  # noqa: SLF001
@@ -865,9 +910,7 @@ class SupabaseAuditStore(_PgBase):
         resource: str | None = None,
         limit: int = 200,
     ) -> list[dict]:
-        return self._bridge.run_fn(
-            lambda: self._list_events(subject_ref, action, resource, limit)
-        )
+        return self._bridge.run_fn(lambda: self._list_events(subject_ref, action, resource, limit))
 
     def get_event(self, audit_id: str, *, subject_ref: str | None = None) -> dict | None:
         return self._bridge.run_fn(lambda: self._get_event(audit_id, subject_ref))

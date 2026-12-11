@@ -13,6 +13,7 @@ export function AuthFrame({
   title,
   subtitle,
   backTo,
+  onBack,
   link,
   progress,
   progressLabel,
@@ -22,6 +23,7 @@ export function AuthFrame({
   title: string;
   subtitle?: string;
   backTo?: string;
+  onBack?: () => void;
   link?: { to: string; label: string };
   /** 0..1 — shown as a thin progress bar under the subtitle. */
   progress?: number;
@@ -32,7 +34,11 @@ export function AuthFrame({
   return (
     <div className="auth">
       <div className="auth-top">
-        {backTo ? (
+        {onBack ? (
+          <button type="button" onClick={onBack} className="auth-corner auth-linklike">
+            <ChevronLeft /> Back
+          </button>
+        ) : backTo ? (
           <Link to={backTo} className="auth-corner">
             <ChevronLeft /> Back
           </Link>

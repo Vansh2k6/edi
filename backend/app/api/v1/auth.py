@@ -5,14 +5,17 @@ register-recovery → recovery/confirm → mfa/enroll → mfa/verify → login �
 login/mfa (issues full JWT + refresh cookie) → authenticated routes.
 
 Deviations from the locked stack, all in-memory-mode only:
-- OTP is returned in the response as `dev_otp` (no SMTP yet — MailHog later).
+- Verification/reset OTPs are delivered through SMTP (local MailHog by default).
 - TOTP secret is stored in the memory KV, not Vault-encrypted (ADR-004
   applies at the production swap).
 """
+
 from __future__ import annotations
 
 import base64
 import hashlib
+import json
+import logging
 import secrets
 from datetime import UTC, datetime
 
@@ -47,14 +50,18 @@ from app.core.envelope import envelope
 from app.core.errors import ApiError
 from app.core.ratelimit import limiter
 from app.core.security import (
+    auth_version,
+    backup_code_hash,
     constant_time_equals,
     generate_otp,
     hash_password,
     issue_access_token,
     issue_onboarding_token,
+    revoke_user_sessions,
     verify_password,
 )
 from app.services.audit import emit_alert, emit_audit
+from app.services.mail import send_otp_email
 from app.store import kv_defaults
 from app.store.container import audit, blobs, files, keys, kv, shares, users
 
@@ -82,11 +89,11 @@ def rate_limit(request: Request, bucket: str) -> None:
 
 
 def _backup_code_hashes(codes: list[str]) -> list[str]:
-    return [hashlib.sha256(c.encode()).hexdigest() for c in codes]
+    return [backup_code_hash(c) for c in codes]
 
 
 def _generate_backup_codes() -> list[str]:
-    return [f"{secrets.token_hex(4)}" for _ in range(10)]
+    return [secrets.token_hex(16) for _ in range(10)]
 
 
 def _mfa_active(user_id: str, user: dict) -> bool:
@@ -150,8 +157,8 @@ def register(body: RegisterIn, request: Request):
     otp = generate_otp()
     kv.set(kv_defaults.otp_key(user["email"]), otp, ttl_s=config.OTP_TTL_SECONDS)
     emit_audit(user["user_id"], "auth.register", user["user_id"], request=request)
-    # dev_otp: removed when SMTP/MailHog lands (see module docstring)
-    return envelope({"user_id": user["user_id"], "message": "OTP sent", "dev_otp": otp}, 201)
+    send_otp_email(user["email"], otp, purpose="Email verification")
+    return envelope({"user_id": user["user_id"], "message": "Verification email sent"}, 201)
 
 
 @router.post("/verify-otp")
@@ -321,6 +328,11 @@ def login(body: LoginIn, request: Request):
         user["user_id"],
         ttl_s=config.MFA_SESSION_TTL_SECONDS,
     )
+    kv.set(
+        f"mfa_session_version:{session_token}",
+        str(auth_version(user["user_id"])),
+        ttl_s=config.MFA_SESSION_TTL_SECONDS,
+    )
     return envelope({"mfa_required": True, "session_token": session_token})
 
 
@@ -330,16 +342,18 @@ def login_mfa(body: LoginMfaIn, request: Request, response: Response):
     uid = kv.get(kv_defaults.mfa_session_key(body.session_token))
     if not uid:
         raise ApiError("TOKEN_INVALID", "MFA session expired — log in again")
+    if int(kv.get(f"mfa_session_version:{body.session_token}") or "0") != auth_version(uid):
+        raise ApiError("TOKEN_INVALID", "MFA session expired — log in again")
     user = users.get_user(uid)
     if not user or not _mfa_active(uid, user):
         raise ApiError("MFA_REQUIRED", "MFA enrollment incomplete")
 
     ok = False
+    attempts = kv.incr(kv_defaults.totp_attempts_key(uid), ttl_s=config.OTP_LOCKOUT_SECONDS)
+    if attempts > config.OTP_MAX_ATTEMPTS:
+        raise ApiError("FORBIDDEN", "Too many MFA attempts")
     if body.totp_code:
         secret = base64.b64decode(kv.get(f"totp_active:{uid}") or "").decode()
-        attempts = kv.incr(kv_defaults.totp_attempts_key(uid), ttl_s=config.OTP_LOCKOUT_SECONDS)
-        if attempts > config.OTP_MAX_ATTEMPTS:
-            raise ApiError("FORBIDDEN", "Too many TOTP attempts")
         totp = pyotp.TOTP(secret)
         # Bug-hunt B1: reject codes from time-steps already consumed by a
         # successful login (replay in the same validity window). The last
@@ -364,12 +378,7 @@ def login_mfa(body: LoginMfaIn, request: Request, response: Response):
                 ttl_s=config.OTP_LOCKOUT_SECONDS,
             )
     elif body.backup_code:
-        supplied = hashlib.sha256(body.backup_code.encode()).hexdigest()
-        hashes: list[str] = user.get("backup_code_hashes", [])
-        if supplied in hashes:
-            hashes.remove(supplied)  # single use
-            users.update_user(uid, backup_code_hashes=hashes)
-            ok = True
+        ok = users.consume_backup_code(uid, backup_code_hash(body.backup_code))
     if not ok:
         # Bug-hunt B3: session survives failed attempts (retry within TTL);
         # brute force is bounded by the attempts counter + rate limiter.
@@ -378,6 +387,7 @@ def login_mfa(body: LoginMfaIn, request: Request, response: Response):
     # Success: consume the session exactly once and clear the per-user
     # attempts counter (H4: five normal logins must not trip the guard).
     kv.pop(kv_defaults.mfa_session_key(body.session_token))
+    kv.pop(f"mfa_session_version:{body.session_token}")
     kv.pop(kv_defaults.totp_attempts_key(uid))
 
     access, _ = issue_access_token(uid, role=user.get("role", "user"))
@@ -385,7 +395,7 @@ def login_mfa(body: LoginMfaIn, request: Request, response: Response):
     refresh_hash = hashlib.sha256(refresh_raw.encode()).hexdigest()
     kv.set(
         kv_defaults.refresh_key(refresh_hash),
-        uid,
+        json.dumps({"uid": uid, "ver": auth_version(uid)}),
         ttl_s=int(config.REFRESH_TTL.total_seconds()),
     )
     response.set_cookie(
@@ -414,27 +424,35 @@ def refresh(request: Request, response: Response):
     if not raw:
         raise ApiError("TOKEN_INVALID", "Missing refresh cookie")
     h = hashlib.sha256(raw.encode()).hexdigest()
-    uid = kv.pop(kv_defaults.refresh_key(h))
-    if not uid:
+    record = kv.pop(kv_defaults.refresh_key(h))
+    if not record:
         raise ApiError("TOKEN_INVALID", "Refresh token invalid or rotated")
+    entry = json.loads(record) if record.startswith("{") else {"uid": record, "ver": 0}
+    uid = entry["uid"]
+    if entry["ver"] != auth_version(uid):
+        raise ApiError("TOKEN_INVALID", "Session expired — sign in again")
     # Rotation: old hash consumed above; issue a fresh pair.
     user = users.get_user(uid)
+    if not user:
+        raise ApiError("TOKEN_INVALID", "Session expired — sign in again")
     access, _ = issue_access_token(uid, role=user.get("role", "user") if user else "user")
     new_raw = secrets.token_urlsafe(48)
     new_hash = hashlib.sha256(new_raw.encode()).hexdigest()
-    kv.set(kv_defaults.refresh_key(new_hash), uid, ttl_s=int(config.REFRESH_TTL.total_seconds()))
+    kv.set(
+        kv_defaults.refresh_key(new_hash),
+        json.dumps({"uid": uid, "ver": auth_version(uid)}),
+        ttl_s=int(config.REFRESH_TTL.total_seconds()),
+    )
     response.set_cookie(
         REFRESH_COOKIE,
         new_raw,
         httponly=True,
         samesite="strict",
-        secure=False,
+        secure=config.VAULT_COOKIE_SECURE,
         max_age=int(config.REFRESH_TTL.total_seconds()),
         path="/api/v1/auth",
     )
-    return envelope(
-        {"access_token": access, "expires_in": int(config.ACCESS_TTL.total_seconds())}
-    )
+    return envelope({"access_token": access, "expires_in": int(config.ACCESS_TTL.total_seconds())})
 
 
 @router.post("/logout")
@@ -512,12 +530,16 @@ def update_me(
 def change_password(
     body: ChangePasswordIn,
     request: Request,
+    response: Response,
     user_id: str = Depends(require_user),
 ):
+    rate_limit(request, "login")
     user = users.get_user(user_id)
     if not user or not verify_password(body.old_password, user.get("password_hash", "")):
         raise ApiError("TOKEN_INVALID", "Old password incorrect")
     users.update_user(user_id, password_hash=hash_password(body.new_password))
+    revoke_user_sessions(user_id)
+    response.delete_cookie(REFRESH_COOKIE, path="/api/v1/auth")
     emit_audit(user_id, "auth.password_change", user_id, request=request)
     return envelope({"changed": True})
 
@@ -528,27 +550,53 @@ def forgot_password(body: ForgotPasswordIn, request: Request):
     rate_limit(request, "verify_otp")
     email = body.email.lower()
     user = users.get_user_by_email(email)
-    dev_otp: str | None = None
     if user and user.get("email_verified"):
-        dev_otp = generate_otp()
-        kv.set(f"pwd_otp:{email}", dev_otp, ttl_s=config.OTP_TTL_SECONDS)
+        otp = generate_otp()
+        kv.set(f"pwd_otp:{email}", otp, ttl_s=config.OTP_TTL_SECONDS)
+        try:
+            send_otp_email(email, otp, purpose="Password reset")
+        except ApiError:
+            kv.pop(f"pwd_otp:{email}")
+            # Preserve the same response for existing and absent accounts.
+            logging.getLogger("vault").warning("Password reset email delivery unavailable")
         emit_audit(user["user_id"], "auth.password_forgot", user["user_id"], request=request)
-    return envelope({"message": "If the account exists, a reset OTP was sent", "dev_otp": dev_otp})
+    return envelope({"message": "If the account exists, a reset code was emailed"})
 
 
 @router.post("/password/reset")
-def reset_password(body: ResetPasswordIn, request: Request):
+def reset_password(body: ResetPasswordIn, request: Request, response: Response):
     """Verify OTP and reset login password only (vault keys remain untouched)."""
     rate_limit(request, "verify_otp")
     email = body.email.lower()
+    if kv.get(f"pwd_reset_lock:{email}"):
+        raise ApiError("FORBIDDEN", "Too many recovery attempts — try again later")
     user = users.get_user_by_email(email)
     stored = kv.get(f"pwd_otp:{email}")
-    if not user or not stored or not constant_time_equals(stored, body.otp_code):
-        raise ApiError("TOKEN_INVALID", "Invalid or expired reset OTP")
-    kv.pop(f"pwd_otp:{email}")
+    needs_backup = bool(user and user.get("mfa_status") == "active")
+    supplied_hash = backup_code_hash(body.backup_code or "")
+    valid_backup = not needs_backup or any(
+        constant_time_equals(supplied_hash, h) for h in (user.get("backup_code_hashes") or [])
+    )
+    if (
+        not user
+        or not stored
+        or not constant_time_equals(stored, body.otp_code)
+        or not valid_backup
+    ):
+        attempts = kv.incr(f"pwd_reset_attempts:{email}", ttl_s=config.OTP_LOCKOUT_SECONDS)
+        if attempts >= config.OTP_MAX_ATTEMPTS:
+            kv.set(f"pwd_reset_lock:{email}", "1", ttl_s=config.OTP_LOCKOUT_SECONDS)
+        raise ApiError("TOKEN_INVALID", "Invalid or expired reset code or backup code")
+    if kv.pop(f"pwd_otp:{email}") != stored:
+        raise ApiError("TOKEN_INVALID", "Reset code already used — request a new one")
+    if needs_backup and not users.consume_backup_code(user["user_id"], supplied_hash):
+        raise ApiError("TOKEN_INVALID", "Backup code already used")
     kv.pop(kv_defaults.login_fail_key(email))
     kv.pop(kv_defaults.lockout_key(email))
     users.update_user(user["user_id"], password_hash=hash_password(body.new_password))
+    revoke_user_sessions(user["user_id"])
+    response.delete_cookie(REFRESH_COOKIE, path="/api/v1/auth")
+    kv.pop(f"pwd_reset_attempts:{email}")
     emit_audit(user["user_id"], "auth.password_reset", user["user_id"], request=request)
     return envelope({"reset": True})
 

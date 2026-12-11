@@ -257,6 +257,34 @@ Remove the "server returns plaintext KEK" step and any endpoint that does it.
 
 ---
 
+## ADR-022 — Requested account and consent-based FL completion
+
+**Status:** Accepted for the local demonstration; explicitly requested in chat on 11 December 2026.
+
+**Decision:** Consenting, signed-in vault users automatically join an active live
+Head session through one-use account-bound tickets. First participation starts a
+round; successful file actions trigger subsequent rounds. Withdrawal disconnects
+the participant. This extends the teaching simulation with the user's own metadata
+rows alongside synthetic base rows; it does not claim real organisation federation.
+One participant is allowed for the protocol demonstration, with an explicit UI limit;
+multi-party FedAvg still requires multiple connected participants. Head controls and
+raw logs remain admin-only. This request supersedes the older synthetic-only scope
+for this specific opt-in vault-node flow.
+
+TOTP signup renders a local QR with a manual-secret fallback. SMTP replaces API OTP
+disclosure; MailHog captures local verification/reset messages. MFA-enabled password
+reset requires an emailed OTP plus one unused MFA backup code. A logged-in password
+change requires the current password. Both operations invalidate prior sessions.
+Backup codes and the separate vault Recovery Key retain distinct responsibilities.
+
+Transfer logs include exact canonical body strings alongside entries. Verifiers
+compare parsed fields and recompute hashes from those bytes, preserving Python float
+spelling across browser JSON parsing/downloads. The chain algorithm remains unchanged.
+
+**Evidence and limits:** `docs/FINALISATION_RUNBOOK.md` and
+`docs/plans/2026-12-11-finalisation.md`. No deployment, commit or document-template
+rewrite was requested for this implementation.
+
 ## Spec gaps (patch ARCHITECTURE/PRD or resolve via ADR)
 
 | ID | Gap | Resolution |

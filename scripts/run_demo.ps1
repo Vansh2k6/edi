@@ -1,4 +1,4 @@
-# Serve the Privacy Vault SPA + API on one port. This script installs nothing.
+# Serve the Privacy Vault SPA + API on one port; fetch local MailHog if needed.
 $ErrorActionPreference = 'Stop'
 
 $Root = Split-Path -Parent $PSScriptRoot
@@ -6,13 +6,21 @@ $Frontend = Join-Path $Root 'frontend'
 $Backend = Join-Path $Root 'backend'
 $Port = if ($env:PORT) { $env:PORT } else { 8000 }
 
+if(-not $env:VAULT_ADMIN_EMAILS) { $env:VAULT_ADMIN_EMAILS='head@vault.local' }
+if((-not $env:VAULT_MAIL_BACKEND -or $env:VAULT_MAIL_BACKEND -eq 'smtp') -and
+   (-not $env:VAULT_SMTP_HOST -or $env:VAULT_SMTP_HOST -eq '127.0.0.1')) {
+    & (Join-Path $PSScriptRoot 'start_mailhog.ps1')
+}
+
 $dist = Join-Path $Frontend 'dist\index.html'
 $needBuild = $false
 if (-not (Test-Path $dist)) {
     $needBuild = $true
 } else {
     $distTime = (Get-Item $dist).LastWriteTimeUtc
-    $newer = Get-ChildItem (Join-Path $Frontend 'src') -Recurse -File |
+    $buildInputs = @(Get-ChildItem (Join-Path $Frontend 'src') -Recurse -File)
+    $buildInputs += Get-Item (Join-Path $Frontend 'package.json'), (Join-Path $Frontend 'package-lock.json'), (Join-Path $Frontend 'vite.config.ts')
+    $newer = $buildInputs |
         Where-Object { $_.LastWriteTimeUtc -gt $distTime } |
         Select-Object -First 1
     if ($newer) { $needBuild = $true }
@@ -22,12 +30,14 @@ if ($needBuild) {
     Write-Host '[run_demo] frontend build is missing or stale; building...'
     Push-Location $Frontend
     npm run build
+    if($LASTEXITCODE -ne 0) { throw 'Frontend build failed; refusing to serve stale output' }
     Pop-Location
 } else {
     Write-Host '[run_demo] frontend/dist is up to date'
 }
 
-$py = Join-Path $Backend 'venv\Scripts\python.exe'
+$py = Join-Path $Root '.venv\Scripts\python.exe'
+if (-not (Test-Path $py)) { $py = Join-Path $Backend 'venv\Scripts\python.exe' }
 if (-not (Test-Path $py)) { $py = 'python' }
 
 $env:VAULT_SERVE_SPA = '1'

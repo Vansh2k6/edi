@@ -6,6 +6,7 @@ Security notes (AGENT.md §3):
   access tokens client-side).
 - Comparisons on secrets use constant-time helpers.
 """
+
 from __future__ import annotations
 
 import secrets
@@ -20,6 +21,24 @@ from app.core import config
 from app.core.errors import ApiError
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+def auth_version(user_id: str) -> int:
+    from app.store.container import kv
+
+    return int(kv.get(f"auth_version:{user_id}") or "0")
+
+
+def revoke_user_sessions(user_id: str) -> None:
+    from app.store.container import kv
+
+    kv.incr(f"auth_version:{user_id}")
+
+
+def backup_code_hash(code: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(code.replace("-", "").replace(" ", "").lower().encode()).hexdigest()
 
 
 def hash_password(password: str) -> str:
@@ -51,6 +70,7 @@ def _issue(
         "exp": int((now + ttl).timestamp()),
         "jti": jti,
         "iss": config.JWT_ISSUER,
+        "ver": auth_version(sub),
     }
     token = pyjwt.encode(payload, config.JWT_SECRET, algorithm="HS256")
     return token, jti
@@ -77,6 +97,8 @@ def decode_token(token: str) -> dict[str, Any]:
         raise ApiError("TOKEN_EXPIRED", "Access token expired") from e
     except pyjwt.InvalidTokenError as e:
         raise ApiError("TOKEN_INVALID", "Token invalid or blacklisted") from e
+    if int(payload.get("ver", 0)) != auth_version(payload["sub"]):
+        raise ApiError("TOKEN_INVALID", "Session expired — sign in again")
     return payload
 
 

@@ -4,6 +4,7 @@
  *  and explicit per DESIGN.md. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
+import { saveBlob } from '../../download';
 import { CATEGORY_RISK_TIER, type PiiCategory } from './categories';
 import { RiskChip } from '../../components/RiskChip';
 import { StatusChip } from '../../components/StatusChip';
@@ -75,12 +76,7 @@ export default function FilesPage() {
     setError(null);
     try {
       const { filename, bytes } = await downloadAndDecrypt(dataId);
-      const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
+      saveBlob(new Blob([bytes as BlobPart]), filename);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Download failed');
     }

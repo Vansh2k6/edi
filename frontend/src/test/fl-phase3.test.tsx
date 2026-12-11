@@ -185,6 +185,15 @@ function buildChain(): LedgerEntry[] {
 }
 
 describe('ledger verify in the browser (pure-JS sha256)', () => {
+  it('verifies Python float spellings and rejects mismatched fields, bytes and head', () => {
+    const canonical = '{"b":0.0,"dir":"out","i":0,"prev":"' + '0'.repeat(64) + '","w":[0.0,1e-07,-0.0]}';
+    const hash = sha256HexPure(new TextEncoder().encode('0'.repeat(64) + canonical));
+    const entry = { ...JSON.parse(canonical), hash } as LedgerEntry;
+    expect(verifyChain([entry], [canonical], hash).ok).toBe(true);
+    expect(verifyChain([{ ...entry, b: 1 }], [canonical], hash).ok).toBe(false);
+    expect(verifyChain([entry], [canonical.replace('0.0', '0')], hash).ok).toBe(false);
+    expect(verifyChain([entry], [canonical], 'f'.repeat(64)).ok).toBe(false);
+  });
   it('accepts a valid chain and rejects a tampered one at the right index', () => {
     const chain = buildChain();
     expect(verifyChain(chain)).toEqual({ ok: true, brokenAt: null });
@@ -199,7 +208,8 @@ describe('ledger verify in the browser (pure-JS sha256)', () => {
     // jsdom has no URL.createObjectURL — stub it.
     URL.createObjectURL = vi.fn(() => 'blob:fake');
     URL.revokeObjectURL = vi.fn();
-    render(<TransferLedger entries={buildChain()} head={'f'.repeat(64)} />);
+    const chain = buildChain();
+    render(<TransferLedger entries={chain} head={chain[chain.length - 1]!.hash} />);
     fireEvent.click(screen.getByRole('button', { name: 'Verify chain' }));
     await waitFor(() => expect(screen.getByText(/Chain OK/)).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Download ledger' })).toBeInTheDocument();

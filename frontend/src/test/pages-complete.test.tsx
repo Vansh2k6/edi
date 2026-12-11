@@ -132,7 +132,7 @@ describe('Audit, Alerts, Settings and FileDetail pages', () => {
         );
       }),
     );
-    render(<SettingsPage />);
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>);
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Change login password' })).toBeInTheDocument(),
     );

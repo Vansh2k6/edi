@@ -82,7 +82,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function register(input: { email: string; password: string; name: string; mobile?: string }) {
-  return call<{ user_id: string; dev_otp: string }>('/register', {
+  return call<{ user_id: string; message: string }>('/register', {
     method: 'POST',
     body: JSON.stringify(input),
   });
@@ -170,13 +170,16 @@ export function loginMfa(sessionToken: string, code: { totpCode?: string; backup
 }
 
 /** Rotates the refresh cookie into a fresh short-lived access token. */
+let refreshInFlight: Promise<{ access_token: string; expires_in: number }> | null = null;
 export function refresh() {
-  return call<{ access_token: string; expires_in: number }>('/refresh', {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = call<{ access_token: string; expires_in: number }>('/refresh', {
     method: 'POST',
   }).then((d) => {
     setAuth({ userId: userId ?? '', accessToken: d.access_token });
     return d;
-  });
+  }).finally(() => { refreshInFlight = null; });
+  return refreshInFlight;
 }
 
 export function getMe() {
@@ -191,16 +194,16 @@ export function changePassword(oldPassword: string, newPassword: string) {
 }
 
 export function forgotPassword(email: string) {
-  return call<{ message: string; dev_otp: string | null }>('/password/forgot', {
+  return call<{ message: string }>('/password/forgot', {
     method: 'POST',
     body: JSON.stringify({ email }),
   });
 }
 
-export function resetPassword(email: string, otpCode: string, newPassword: string) {
+export function resetPassword(email: string, otpCode: string, newPassword: string, backupCode?: string) {
   return call<{ reset: boolean }>('/password/reset', {
     method: 'POST',
-    body: JSON.stringify({ email, otp_code: otpCode, new_password: newPassword }),
+    body: JSON.stringify({ email, otp_code: otpCode, new_password: newPassword, ...(backupCode ? { backup_code: backupCode } : {}) }),
   });
 }
 

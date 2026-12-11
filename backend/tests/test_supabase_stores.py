@@ -6,6 +6,7 @@ against a local SQLite :memory: engine through the same SupabaseBundle
 wiring used in production. The Storage-backed blob store is tested with a
 monkeypatched httpx transport (no network).
 """
+
 from __future__ import annotations
 
 import base64
@@ -62,6 +63,21 @@ class TestKvTtlContract:
 
 
 class TestUsers:
+    def test_backup_code_is_consumed_once_under_concurrent_requests(self, bundle):
+        from concurrent.futures import ThreadPoolExecutor
+
+        user = bundle.users.create_user(
+            email="one-use@example.com", name="One Use", backup_code_hashes=["one", "two"]
+        )
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(
+                pool.map(
+                    lambda _: bundle.users.consume_backup_code(user["user_id"], "one"), range(8)
+                )
+            )
+        assert results.count(True) == 1
+        assert bundle.users.get_user(user["user_id"])["backup_code_hashes"] == ["two"]
+
     def test_create_and_get_by_email_case_insensitive(self, bundle):
         u = bundle.users.create_user(
             email="Alice@Example.com",
@@ -141,25 +157,31 @@ class TestFiles:
     def test_duplicate_data_id_raises_valueerror(self, bundle):
         owner = self._uid(bundle, "f2@example.com")
         bundle.files.create(
-            owner_id=owner, data_id="dat_fedcba9876543210", object_key=f"{owner}/d", category="Financial"
+            owner_id=owner,
+            data_id="dat_fedcba9876543210",
+            object_key=f"{owner}/d",
+            category="Financial",
         )
         with pytest.raises(ValueError, match="duplicate"):
             bundle.files.create(
-                owner_id=owner, data_id="dat_fedcba9876543210", object_key=f"{owner}/d", category="Financial"
+                owner_id=owner,
+                data_id="dat_fedcba9876543210",
+                object_key=f"{owner}/d",
+                category="Financial",
             )
 
     def test_ownership_scoping_i7(self, bundle):
         a = self._uid(bundle, "f3@example.com")
         b = self._uid(bundle, "f4@example.com")
-        bundle.files.create(owner_id=a, data_id="dat_aaaaaaaaaaaaaaaa", object_key=f"{a}/a", category="Medical")
+        bundle.files.create(
+            owner_id=a, data_id="dat_aaaaaaaaaaaaaaaa", object_key=f"{a}/a", category="Medical"
+        )
         assert bundle.files.get_owned("dat_aaaaaaaaaaaaaaaa", b) is None
         assert bundle.files.get_owned("dat_aaaaaaaaaaaaaaaa", a) is not None
 
     def test_list_filter_sort_and_update(self, bundle):
         owner = self._uid(bundle, "f5@example.com")
-        for i, (cat, size) in enumerate(
-            [("Identity", 10), ("Financial", 30), ("Identity", 20)]
-        ):
+        for i, (cat, size) in enumerate([("Identity", 10), ("Financial", 30), ("Identity", 20)]):
             bundle.files.create(
                 owner_id=owner,
                 data_id=f"dat_{i:016x}",
@@ -303,7 +325,10 @@ class TestShares:
         now = "2026-12-10T00:00:00+00:00"
         assert bundle.shares.get_active("shr_0123456789abcdef", "", now) is None
         assert bundle.shares.get_active("shr_0123456789abcdef", "b" * 64, now) is None
-        assert bundle.shares.get_active("shr_0123456789abcdef", proof, "2100-01-01T00:00:00+00:00") is None
+        assert (
+            bundle.shares.get_active("shr_0123456789abcdef", proof, "2100-01-01T00:00:00+00:00")
+            is None
+        )
         active = bundle.shares.get_active("shr_0123456789abcdef", proof, now)
         assert active is not None and active["item_count"] == 1
 
@@ -311,8 +336,13 @@ class TestShares:
         assert bundle.shares.get_owned("shr_0123456789abcdef", owner)["access_count"] == 1
 
         # Revocation stops public access immediately
-        assert bundle.shares.revoke("shr_0123456789abcdef", other, "2026-12-11T00:00:00+00:00") is False
-        assert bundle.shares.revoke("shr_0123456789abcdef", owner, "2026-12-11T00:00:00+00:00") is True
+        assert (
+            bundle.shares.revoke("shr_0123456789abcdef", other, "2026-12-11T00:00:00+00:00")
+            is False
+        )
+        assert (
+            bundle.shares.revoke("shr_0123456789abcdef", owner, "2026-12-11T00:00:00+00:00") is True
+        )
         assert bundle.shares.get_active("shr_0123456789abcdef", proof, now) is None
 
 
@@ -343,7 +373,11 @@ class TestAuditAndAlerts:
         )
         assert r1["seq"] == 1 and r2["seq"] == 2
         assert r2["prev_hmac"] == r1["hmac"]
-        assert bundle.audit.verify_chain(key) == {"chain_valid": True, "checked": 2, "broken_at": None}
+        assert bundle.audit.verify_chain(key) == {
+            "chain_valid": True,
+            "checked": 2,
+            "broken_at": None,
+        }
 
         alt = bundle.audit.create_alert(
             user_id=uid,

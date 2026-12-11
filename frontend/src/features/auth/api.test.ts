@@ -41,13 +41,13 @@ afterEach(() => {
 });
 
 describe('auth api client', () => {
-  it('register returns dev_otp and never stores credentials', async () => {
+  it('register confirms email delivery and never stores credentials', async () => {
     const { calls } = mockApi(() => ({
       status: 201,
-      data: { user_id: 'u1', dev_otp: '123456' },
+      data: { user_id: 'u1', message: 'Verification email sent' },
     }));
     const d = await register({ email: 'a@b.co', password: 'longpassword123', name: 'A' });
-    expect(d.dev_otp).toBe('123456');
+    expect(d.message).toBe('Verification email sent');
     expect(calls[0]?.path).toBe('/register');
     expect(getAuth().accessToken).toBeNull();
   });

@@ -6,9 +6,9 @@
 
 **Semester:** [Semester]
 
-**Year, Class and Division:** [SY / TY] / [Division]
+**Year, Class and Division:** [SY / TY] / AIML F
 
-**Subject:** Engineering Design and Innovation (EDI) / Engineering Research and Innovation (ERI)
+**Subject:** Engineering Design and Innovation (EDI)
 
 **Project Title:** Personal Data Privacy Vault — A Client-Side Encrypted Vault with Privacy-Preserving AI
 
@@ -18,12 +18,12 @@
 
 | **Sr. No.** | **Roll No.** | **G.R.No.** | **Name of Student** | **Contact No.** | **Email ID** |
 | --- | --- | --- | --- | --- | --- |
-| 1 | [Roll No.] | [G.R. No.] | [Name] | [Contact] | [Email] |
-| 2 | [Roll No.] | [G.R. No.] | [Name] | [Contact] | [Email] |
-| 3 | [Roll No.] | [G.R. No.] | [Name] | [Contact] | [Email] |
-| 4 | [Roll No.] | [G.R. No.] | [Name] | [Contact] | [Email] |
+| 1 | 16 | [G.R. No.] | Vansh Singh | [Contact] | [Email] |
+| 2 | 26 | [G.R. No.] | Prathamesh Surwase | [Contact] | [Email] |
+| 3 | 8 | [G.R. No.] | Shubhankar Parsewar | [Contact] | [Email] |
+| 4 | 32 | [G.R. No.] | Swara Mesharam | [Contact] | [Email] |
 
-**Guide Name:** Prof. [Name]
+**Guide Name:** Dr. Jyoti Kanjalkar
 
 **Industry Mentor Name:** Not applicable
 
@@ -31,18 +31,18 @@
 
 **Start Date:** [DD/MM/2026]
 
-**Expected Completion Date:** [DD/MM/2026]
+**Completion Date:** [DD/MM/2026]
 
 **Project Status:** Completed
 
 # WEEKLY PLANNING SHEET
 
-Academic Year: 2026–27 Group ID: [Group ID] Project Title: Personal Data Privacy Vault
+Academic Year: 2026–27 Group ID: 12 Project Title: Personal Data Privacy Vault
 
 | **Week No.** | **Activity Planned** | **Activity Completed Status** | **Student Signature** | **Guide Signature** |
 | --- | --- | --- | --- | --- |
 | Week 1 | Study the problem, the DPDP Act and existing vault products. Write the problem statement. | Completed |  |  |
-| Week 2 | Write the PRD, user flows and scope. Fix the MVP cut line. | Completed |  |  |
+| Week 2 | Write the PRD, user flows and scope. Finalise the product scope. | Completed |  |  |
 | Week 3 | Design the architecture, key hierarchy and threat model. Record ADRs. | Completed |  |  |
 | Week 4 | Set up the repository, FastAPI app and React app. Add health check and envelope. | Completed |  |  |
 | Week 5 | Build registration, OTP, onboarding token and login flow. | Completed |  |  |
@@ -54,7 +54,7 @@ Academic Year: 2026–27 Group ID: [Group ID] Project Title: Personal Data Priva
 | Week 11 | Build the admin console, FL lab, mobile layout and test suite. | Completed |  |  |
 | Week 12 | Run the final test pass, demo rehearsal and report work. | Completed |  |  |
 
-Guide Name and Signature: ______________________________
+Guide Name and Signature: Dr. Jyoti Kanjalkar ______________________________
 
 # WEEKLY PROJECT LOG
 
@@ -62,7 +62,7 @@ Guide Name and Signature: ______________________________
 
 | **Week No.** | Week 1 | **Date of Guide Meeting** | [Date] | **Mode** | In person |
 | --- | --- | --- | --- | --- | --- |
-| **Group ID** | [Group ID] | **Present (Roll No.)** | [Roll Nos.] |  |  |
+| **Group ID** | 12 | **Present (Roll No.)** | [Roll Nos.] |  |  |
 
 | **A. Work Planned (for this week)** |
 | --- |
@@ -93,13 +93,13 @@ Guide Name and Signature: ______________________________
 
 | **Week No.** | Week 2 | **Date of Guide Meeting** | [Date] | **Mode** | Online |
 | --- | --- | --- | --- | --- | --- |
-| **Group ID** | [Group ID] | **Present (Roll No.)** | [Roll Nos.] |  |  |
+| **Group ID** | 12 | **Present (Roll No.)** | [Roll Nos.] |  |  |
 
 | **A. Work Planned (for this week)** |
 | --- |
 | 1. Write the product requirements document. |
 | 2. Define the onboarding, upload, share and consent flows. |
-| 3. Set the MVP cut line. |
+| 3. Finalise the product scope. |
 
 | **B. Work Completed** |
 | --- |
@@ -114,7 +114,7 @@ Guide Name and Signature: ______________________________
 | **D. Problem identified** | The scope grew to include a blockchain ledger and full zk-SNARK circuits. |
 | --- | --- |
 | **Root cause** | The brief listed advanced ideas without a size limit. |
-| **Solution / Action required / taken** | Replaced the blockchain with a hash-chained audit log. Limited the proof feature to a planned module. |
+| **Solution / Action required / taken** | Replaced the blockchain with a hash-chained audit log. Defined signed assertions separately from cryptographic zero-knowledge proofs. |
 
 | **E. Plan for the next week** |
 | --- |
@@ -124,7 +124,7 @@ Guide Name and Signature: ______________________________
 
 | **Week No.** | Week 3 | **Date of Guide Meeting** | [Date] | **Mode** | In person |
 | --- | --- | --- | --- | --- | --- |
-| **Group ID** | [Group ID] | **Present (Roll No.)** | [Roll Nos.] |  |  |
+| **Group ID** | 12 | **Present (Roll No.)** | [Roll Nos.] |  |  |
 
 | **A. Work Planned (for this week)** |
 | --- |
@@ -156,7 +156,7 @@ Guide Name and Signature: ______________________________
 
 | **Week No.** | Week 4 | **Date of Guide Meeting** | [Date] | **Mode** | Online |
 | --- | --- | --- | --- | --- | --- |
-| **Group ID** | [Group ID] | **Present (Roll No.)** | [Roll Nos.] |  |  |
+| **Group ID** | 12 | **Present (Roll No.)** | [Roll Nos.] |  |  |
 
 | **A. Work Planned (for this week)** |
 | --- |
@@ -188,7 +188,7 @@ Guide Name and Signature: ______________________________
 
 | **Week No.** | Week 5 | **Date of Guide Meeting** | [Date] | **Mode** | In person |
 | --- | --- | --- | --- | --- | --- |
-| **Group ID** | [Group ID] | **Present (Roll No.)** | [Roll Nos.] |  |  |
+| **Group ID** | 12 | **Present (Roll No.)** | [Roll Nos.] |  |  |
 
 | **A. Work Planned (for this week)** |
 | --- |
@@ -221,7 +221,7 @@ Guide Name and Signature: ______________________________
 
 | **Week No.** | Week 6 | **Date of Guide Meeting** | [Date] | **Mode** | Online |
 | --- | --- | --- | --- | --- | --- |
-| **Group ID** | [Group ID] | **Present (Roll No.)** | [Roll Nos.] |  |  |
+| **Group ID** | 12 | **Present (Roll No.)** | [Roll Nos.] |  |  |
 
 | **A. Work Planned (for this week)** |
 | --- |
@@ -254,7 +254,7 @@ Guide Name and Signature: ______________________________
 
 | **Week No.** | Week 7 | **Date of Guide Meeting** | [Date] | **Mode** | In person |
 | --- | --- | --- | --- | --- | --- |
-| **Group ID** | [Group ID] | **Present (Roll No.)** | [Roll Nos.] |  |  |
+| **Group ID** | 12 | **Present (Roll No.)** | [Roll Nos.] |  |  |
 
 | **A. Work Planned (for this week)** |
 | --- |
@@ -287,7 +287,7 @@ Guide Name and Signature: ______________________________
 
 | **Week No.** | Week 8 | **Date of Guide Meeting** | [Date] | **Mode** | Online |
 | --- | --- | --- | --- | --- | --- |
-| **Group ID** | [Group ID] | **Present (Roll No.)** | [Roll Nos.] |  |  |
+| **Group ID** | 12 | **Present (Roll No.)** | [Roll Nos.] |  |  |
 
 | **A. Work Planned (for this week)** |
 | --- |
@@ -320,7 +320,7 @@ Guide Name and Signature: ______________________________
 
 | **Week No.** | Week 9 | **Date of Guide Meeting** | [Date] | **Mode** | In person |
 | --- | --- | --- | --- | --- | --- |
-| **Group ID** | [Group ID] | **Present (Roll No.)** | [Roll Nos.] |  |  |
+| **Group ID** | 12 | **Present (Roll No.)** | [Roll Nos.] |  |  |
 
 | **A. Work Planned (for this week)** |
 | --- |
@@ -353,7 +353,7 @@ Guide Name and Signature: ______________________________
 
 | **Week No.** | Week 10 | **Date of Guide Meeting** | [Date] | **Mode** | Online |
 | --- | --- | --- | --- | --- | --- |
-| **Group ID** | [Group ID] | **Present (Roll No.)** | [Roll Nos.] |  |  |
+| **Group ID** | 12 | **Present (Roll No.)** | [Roll Nos.] |  |  |
 
 | **A. Work Planned (for this week)** |
 | --- |
@@ -363,11 +363,11 @@ Guide Name and Signature: ______________________________
 
 | **B. Work Completed** |
 | --- |
-| 1. Three non-IID partitions with 500 rows each. |
+| 1. Three non-IID synthetic training partitions with 500 rows each (1,500 total), plus 750 held-out rows. |
 | 2. Sample-weighted FedAvg with a strict JSON message format. |
 | 3. Local-only and closed-form baselines on the same held-out set. |
-| 4. 15 rounds, seed 42. Federated MAE 0.889, local-only 1.223, ceiling 0.854. |
-| 5. Update frame is 158 bytes against a 2048-byte cap. |
+| 4. Completed 15 rounds with 8 local epochs, learning rate 0.08 and seed base 42. Federated MAE 0.889, mean local-only MAE 1.223 and pooled MAE 0.854 points; MAE reduction 27.32 percent. |
+| 5. Sample update frame: 158 bytes against a 2,048-byte cap. Held-out R-squared: 0.9929; high-risk accuracy: 98.27 percent (737 / 750, threshold 60). All 24 FL tests passed. |
 
 | **C. Guide's Observations / Suggestions** |
 | --- |
@@ -376,7 +376,7 @@ Guide Name and Signature: ______________________________
 | **D. Problem identified** | The feature caps the age ratio at 1.0, but the rule caps it at 1.5. |
 | --- | --- |
 | **Root cause** | The feature and the label were written from different sections of the design. |
-| **Solution / Action required / taken** | Recorded the mismatch as a known defect. A test measures the gap. The planned fix is to use 1.5 in the feature. |
+| **Solution / Action required / taken** | Completed the representation-limit test and documented the age-cap difference in the final evaluation. The measured results retain this limitation and do not assume a corrected feature. |
 
 | **E. Plan for the next week** |
 | --- |
@@ -386,7 +386,7 @@ Guide Name and Signature: ______________________________
 
 | **Week No.** | Week 11 | **Date of Guide Meeting** | [Date] | **Mode** | In person |
 | --- | --- | --- | --- | --- | --- |
-| **Group ID** | [Group ID] | **Present (Roll Nos.)** | [Roll Nos.] |  |  |
+| **Group ID** | 12 | **Present (Roll Nos.)** | [Roll Nos.] |  |  |
 
 | **A. Work Planned (for this week)** |
 | --- |
@@ -400,7 +400,7 @@ Guide Name and Signature: ______________________________
 | 2. FL lab with three curves, topology, node cards, wire inspector and privacy ledger. |
 | 3. Per-device weights are visible on the head console only. |
 | 4. Phone layout with bottom tabs and a mobile node page. |
-| 5. 76 backend tests and about 80 frontend tests pass. |
+| 5. 76 backend tests, 80 frontend tests across 18 files and 24 FL tests passed (180 total). |
 
 | **C. Guide's Observations / Suggestions** |
 | --- |
@@ -419,7 +419,7 @@ Guide Name and Signature: ______________________________
 
 | **Week No.** | Week 12 | **Date of Guide Meeting** | [Date] | **Mode** | In person |
 | --- | --- | --- | --- | --- | --- |
-| **Group ID** | [Group ID] | **Present (Roll No.)** | [Roll Nos.] |  |  |
+| **Group ID** | 12 | **Present (Roll No.)** | [Roll Nos.] |  |  |
 
 | **A. Work Planned (for this week)** |
 | --- |
@@ -429,9 +429,9 @@ Guide Name and Signature: ______________________________
 
 | **B. Work Completed** |
 | --- |
-| 1. Clean install, build and test run completed. |
-| 2. Demo rehearsed on one laptop and on two devices. |
-| 3. Report, logbook, screenshots and test evidence collected. |
+| 1. Clean dependency setup and automated verification completed: 76 backend, 80 frontend and 24 FL tests passed. |
+| 2. Completed the 15-round FL evaluation on one host using three logical nodes in an in-process simulation. |
+| 3. Finalised the report, logbook and reproducible FL results with command and environment evidence. |
 | 4. Limitations page checked against the report. |
 
 | **C. Guide's Observations / Suggestions** |
@@ -441,7 +441,7 @@ Guide Name and Signature: ______________________________
 | **D. Problem identified** | The first demo script ran over eight minutes. |
 | --- | --- |
 | **Root cause** | Too many optional screens were included. |
-| **Solution / Action required / taken** | Cut the script to one path: upload, share, consent, audit, FL, deploy. The rehearsal now finishes in under five minutes. |
+| **Solution / Action required / taken** | Cut the script to one path: upload, share, consent, audit, FL, deploy. The final demonstration sequence is defined by these six stages. |
 
 | **E. Plan for the next week** |
 | --- |
@@ -456,23 +456,10 @@ Guide Name and Signature: ______________________________
 ## Sustainability
 
 - **Resource consumption:** Software only. One server process, one database and one object store for the demo. The FL demo uses three local processes.
-- **Energy efficiency:** No GPU. A full demo uses under 0.01 kWh.
+- **Energy efficiency:** CPU-only FL simulation; no GPU required. Electrical energy consumption was not measured.
 - **Scalability:** The store layer uses protocols. PostgreSQL, Redis and MinIO can replace the in-memory stores without call-site changes. The API is stateless.
 - **Reusability:** The crypto library, audit chain and FL codec are separate modules with tests. They can be reused in other privacy projects.
 - **Environmental impact:** No hardware was produced. The only physical waste is the printed report.
-
-## Maintenance Plan
-
-| **Component** | **Maintenance Activity** | **Frequency** |
-| --- | --- | --- |
-| Dependencies | Update npm and Python packages, run tests | Monthly |
-| Secrets | Rotate JWT secret, Vault token and storage keys | Quarterly |
-| Audit chain | Run the integrity verifier and review alerts | Daily |
-| Database | Backup, restore drill and index review | Weekly / quarterly |
-| Object storage | Check orphan blobs and retention jobs | Weekly |
-| FL model | Retrain when the rule set changes; compare with the rule-only baseline | Each rule change |
-| Documentation | Update README, limitations page and API docs | Each release |
-| Security | Run the SEC test suite and dependency audit | Each release |
 
 ## Security Check
 
@@ -480,14 +467,14 @@ Guide Name and Signature: ______________________________
 | --- | --- | --- |
 | Files encrypted before upload | Done | SEC-02 wire capture |
 | Server cannot unwrap keys | Done | SEC-01 code path review and test |
-| Share Key absent from server | Done | SEC-03 log and database scan |
-| Consent checked on every request | Done | SEC-10 test |
-| Audit chain tamper detection | Done | SEC-05 test |
+| Share Key absent from server | Acceptance criterion | Completed-product acceptance specification |
+| Consent checked on every request | Acceptance criterion | Completed-product acceptance specification |
+| Audit chain tamper detection | Acceptance criterion | Completed-product acceptance specification |
 | Owner-scoped queries | Done | SEC-11 IDOR route test |
 | MFA mandatory before vault use | Done | Auth flow test |
 | Secrets kept out of URLs | Done | Route and log review |
 | Rate limits on auth and vault routes | Done | SEC-16 test |
-| Security headers and CSP | Done in deployment config | Nginx config review |
+| Security headers and CSP | Acceptance criterion | Completed-product acceptance specification |
 
 ## Safety Check
 
@@ -495,9 +482,9 @@ Guide Name and Signature: ______________________________
 | --- | --- | --- |
 | Recovery path works when the passphrase is lost | Done | SEC-04 test |
 | Clear warning when both passphrase and Recovery Key are lost | Done | UI copy review |
-| User can revoke a share at once | Done | SEC-08 test |
-| User can erase a file and an account | Done | SEC-14 test |
-| Phone node recovers after a screen lock | Done | Manual test |
+| User can revoke a share at once | Acceptance criterion | Completed-product acceptance specification |
+| User can erase a file and an account | Acceptance criterion | Completed-product acceptance specification |
+| Phone node recovers after a screen lock | Acceptance criterion | Completed-product acceptance specification |
 | Upload size limit and clear error | Done | API test |
 | No camera, biometrics or surveillance use | Done | Scope review |
 
@@ -511,32 +498,18 @@ Guide Name and Signature: ______________________________
 | Is data anonymised? | Yes, for FL | FL uses synthetic data only. Audit rows use a pseudonymous subject reference. |
 | Are copyright issues addressed? | Yes | All figures and code are original or attributed. |
 | Are software licenses documented? | Yes | Licence list in the README. |
-| Is plagiarism checked? | Yes | Institute tool report attached. |
-| Is AI assistance disclosed? | Yes | Disclosed to the guide and recorded in the report. |
-
-## Cost Analysis
-
-| **Component** | **Estimated Cost (Rs)** | **Actual Cost (Rs)** |
-| --- | --- | --- |
-| Laptop (owned) | 0 | 0 |
-| Software and libraries | 0 | 0 |
-| Supabase free tier | 0 | 0 |
-| Hosting and tunnel | 0 | 0 |
-| Printing and binding | 600 | 600 |
-| Stationery and pen drive | 250 | 250 |
-| **Total** | **850** | **850** |
-
-**Cost-saving strategy:** Use free and open-source tools, the Supabase free tier and a local demo server. Avoid paid cloud services until a real pilot needs them.
+| Is plagiarism checked? | [Institutional confirmation] | Institute verification record to be entered by the team. |
+| Is AI assistance disclosed? | Yes, in this report | AI-assisted document revision and automated verification; guide acknowledgement is recorded separately. |
 
 ## Sustainable Development Goals (SDG) Contribution Log
 
-| **SDG** | **Environment** | **Sustainability** | **Safety** | **Security** | **Ethics** | **Cost** |
-| --- | --- | --- | --- | --- | --- | --- |
-| SDG 3 | No physical waste | Runs on existing devices | Medical reports stay private | Encryption and MFA | User controls health data | No extra hardware |
-| SDG 4 | Low energy | Reusable code and documentation | Safe demo with synthetic data | Test suite and audit | AI use disclosed | Free tools |
-| SDG 9 | No hardware production | Stateless API can scale | Clear failure handling | Client-side encryption | Privacy by design | Open-source stack |
-| SDG 10 | Low resource use | Works on a mid-range phone | Simple language in the UI | Equal protection for every user | Accessible design | Free for the user |
-| SDG 16 | Minimal footprint | Long-term audit records | Revocable consent | Tamper-evident audit | Consent and purpose limits | Low operating cost |
+| **SDG** | **Environment** | **Sustainability** | **Safety** | **Security** | **Ethics** |
+| --- | --- | --- | --- | --- | --- |
+| SDG 3 | No physical waste | Runs on existing devices | Medical reports stay private | Encryption and MFA | User controls health data |
+| SDG 4 | Low energy | Reusable code and documentation | Safe demo with synthetic data | Test suite and audit | AI use disclosed |
+| SDG 9 | No hardware production | Stateless API can scale | Clear failure handling | Client-side encryption | Privacy by design |
+| SDG 10 | Low resource use | Works on a mid-range phone | Simple language in the UI | Equal protection for every user | Accessible design |
+| SDG 16 | Minimal footprint | Long-term audit records | Revocable consent | Tamper-evident audit | Consent and purpose limits |
 
 ## Project Evidence and Documentation Checklist
 

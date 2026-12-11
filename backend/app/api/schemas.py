@@ -3,6 +3,7 @@
 user_id is NEVER a field on any schema: ownership always comes from the
 token subject (invariant I7).
 """
+
 from __future__ import annotations
 
 from typing import Literal
@@ -40,7 +41,7 @@ class LoginMfaIn(BaseModel):
 
     session_token: str = Field(min_length=16, max_length=128)
     totp_code: str | None = Field(default=None, pattern=r"^\d{6}$")
-    backup_code: str | None = Field(default=None, min_length=6, max_length=20)
+    backup_code: str | None = Field(default=None, min_length=6, max_length=64)
 
 
 class RegisterKekIn(BaseModel):
@@ -104,6 +105,7 @@ class ResetPasswordIn(BaseModel):
     email: str = Field(min_length=5, max_length=254)
     otp_code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
     new_password: str = Field(min_length=12, max_length=128)
+    backup_code: str | None = Field(default=None, min_length=6, max_length=64)
 
 
 class UpdateProfileIn(BaseModel):

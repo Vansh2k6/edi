@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setAuth } from '../features/auth/api';
@@ -90,7 +90,8 @@ describe('DashboardPage (live data)', () => {
     expect(screen.getByText('Vault keys')).toBeInTheDocument();
     expect(screen.getByText('Overall risk')).toBeInTheDocument();
     // risk distribution buckets render from the live risk_summary
-    await waitFor(() => expect(screen.getByText('High')).toBeInTheDocument());
+    const distribution = screen.getByRole('heading', { name: 'Risk distribution' }).closest('section')!;
+    await waitFor(() => expect(within(distribution).getByText('High')).toBeInTheDocument());
   });
 
   it('shows a decrypted recent file from /vault/files', async () => {

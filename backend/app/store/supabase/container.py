@@ -11,6 +11,7 @@ Supabase config (server-side only — never shipped to the browser, I1/I2):
 - SUPABASE_SERVICE_ROLE_KEY  service-role key (bypasses RLS; backend-only)
 - SUPABASE_STORAGE_BUCKET    default `vault-blobs` (must be a PRIVATE bucket)
 """
+
 from __future__ import annotations
 
 import os
@@ -52,8 +53,14 @@ class SupabaseBlobStore(BlobStore):
             h.update(extra)
         return h
 
-    def _request(self, method: str, path: str, *, data: bytes | None = None,
-                 extra_headers: dict[str, str] | None = None) -> httpx.Response:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        data: bytes | None = None,
+        extra_headers: dict[str, str] | None = None,
+    ) -> httpx.Response:
         with self._client_factory(timeout=60.0) as client:
             return client.request(
                 method,
@@ -144,6 +151,10 @@ def build_supabase_stores():
 
 def build_blob_store() -> BlobStore:
     """Blob backend per VAULT_BLOB_BACKEND (supabase requires credentials)."""
+    if os.environ.get("VAULT_BLOB_BACKEND") == "filesystem":
+        from app.store.disk import FilesystemBlobStore
+
+        return FilesystemBlobStore()
     if os.environ.get("VAULT_BLOB_BACKEND", "memory") != "supabase":
         from app.store.memory import MemoryBlobStore
 
@@ -152,7 +163,6 @@ def build_blob_store() -> BlobStore:
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
     if not url or not key:
         raise RuntimeError(
-            "VAULT_BLOB_BACKEND=supabase requires SUPABASE_URL and "
-            "SUPABASE_SERVICE_ROLE_KEY"
+            "VAULT_BLOB_BACKEND=supabase requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY"
         )
     return SupabaseBlobStore(url, key, os.environ.get("SUPABASE_STORAGE_BUCKET", "vault-blobs"))

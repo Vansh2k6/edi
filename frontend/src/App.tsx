@@ -4,6 +4,8 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import AlertsPage from './features/audit/AlertsPage';
 import AuditPage from './features/audit/AuditPage';
 import Login from './features/auth/Login';
+import UnlockPage from './features/auth/UnlockPage';
+import AccountInfoPage from './features/auth/AccountInfoPage';
 import RecoverPage from './features/auth/RecoverPage';
 import Signup from './features/auth/Signup';
 import { useLiveSession } from './features/auth/session';
@@ -21,7 +23,7 @@ import AppShell from './shell/AppShell';
 // /fl/live and /fl/node graph must stay free of WebCrypto user modules.
 const LivePage = lazy(() => import('./features/fl/public/LivePage'));
 const NodePage = lazy(() => import('./features/fl/node/NodePage'));
-const HeadConsole = lazy(() => import('./features/fl/head/HeadConsole'));
+const HeadArea = lazy(() => import('./features/fl/head/HeadArea'));
 const LearnPage = lazy(() => import('./features/fl/vault/LearnPage'));
 
 function flFallback() {
@@ -65,6 +67,9 @@ export default function App() {
           }
         />
         <Route path="/recover" element={<RecoverPage />} />
+        <Route path="/unlock" element={<UnlockPage />} />
+        <Route path="/terms" element={<AccountInfoPage />} />
+        <Route path="/privacy" element={<AccountInfoPage privacy />} />
         <Route path="/" element={<Navigate to="/vault" replace />} />
         <Route path="/vault" element={<DashboardPage />} />
         <Route path="/vault/files" element={<FilesPage />} />
@@ -93,7 +98,7 @@ export default function App() {
           path="/fl/head"
           element={
             <Suspense fallback={flFallback()}>
-              <HeadConsole initialTab="Network" />
+              <HeadArea initialTab="Network" />
             </Suspense>
           }
         />
@@ -101,7 +106,7 @@ export default function App() {
           path="/fl/logs"
           element={
             <Suspense fallback={flFallback()}>
-              <HeadConsole initialTab="Ledger" />
+              <HeadArea initialTab="Ledger" />
             </Suspense>
           }
         />

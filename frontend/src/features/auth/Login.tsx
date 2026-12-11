@@ -22,7 +22,7 @@ export default function Login() {
   const [totp, setTotp] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [resetOtp, setResetOtp] = useState('');
-  const [devResetOtp, setDevResetOtp] = useState<string | null>(null);
+  const [resetBackupCode, setResetBackupCode] = useState('');
   const [newLoginPw, setNewLoginPw] = useState('');
   const [resetSuccess, setResetSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -82,8 +82,7 @@ export default function Login() {
     setError(null);
     setBusy(true);
     try {
-      const r = await forgotPassword(email);
-      setDevResetOtp(r.dev_otp);
+      await forgotPassword(email);
       setStep('reset');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not request reset OTP');
@@ -97,10 +96,10 @@ export default function Login() {
     setError(null);
     setBusy(true);
     try {
-      await resetPassword(email, resetOtp, newLoginPw);
+      await resetPassword(email, resetOtp, newLoginPw, resetBackupCode.trim());
       setResetOtp('');
       setNewLoginPw('');
-      setDevResetOtp(null);
+      setResetBackupCode('');
       setResetSuccess('Login password reset. Sign in with your new password.');
       setStep('credentials');
     } catch (err) {
@@ -135,7 +134,14 @@ export default function Login() {
     <AuthFrame
       title={TITLE}
       subtitle={SUB[step]}
-      backTo={step === 'credentials' ? undefined : '/login'}
+      onBack={step === 'credentials' ? undefined : () => {
+        setStep(step === 'reset' ? 'forgot' : 'credentials');
+        setError(null);
+        setResetOtp('');
+        setResetBackupCode('');
+        setNewLoginPw('');
+        setTotp('');
+      }}
       link={step === 'credentials' ? { to: '/signup', label: 'Sign up' } : undefined}
     >
       {step === 'credentials' && (
@@ -185,11 +191,7 @@ export default function Login() {
 
       {step === 'reset' && (
         <form onSubmit={(e) => void submitReset(e)}>
-          {devResetOtp && (
-            <p className="page-sub" role="status">
-              Dev OTP: <strong className="mono">{devResetOtp}</strong>
-            </p>
-          )}
+          <p className="page-sub">Check your email for the reset code. MFA-enabled accounts also need one unused backup/recovery code saved during setup.</p>
           <label className="auth-field">
             <span className="auth-label">6-digit OTP</span>
             <input
@@ -200,6 +202,11 @@ export default function Login() {
               required
               autoFocus
             />
+          </label>
+          <label className="auth-field">
+            <span className="auth-label">Backup/recovery code (if MFA enabled)</span>
+            <input value={resetBackupCode} onChange={(e) => setResetBackupCode(e.target.value)}
+              autoComplete="off" maxLength={64} spellCheck={false} />
           </label>
           <label className="auth-field">
             <span className="auth-label">New login password (min 12 chars)</span>
@@ -225,7 +232,7 @@ export default function Login() {
             <input
               className="auth-code"
               inputMode={useBackup ? 'text' : 'numeric'}
-              maxLength={useBackup ? 16 : 6}
+              maxLength={useBackup ? 64 : 6}
               value={totp}
               onChange={(e) => setTotp(useBackup ? e.target.value.trim() : e.target.value.replace(/\D/g, ''))}
               autoFocus
@@ -261,7 +268,7 @@ export default function Login() {
       {step === 'credentials' && (
         <p className="auth-switch">
           No account? <Link to="/signup">Create one</Link> ·{' '}
-          <Link to="/recover">Recover vault</Link>
+          <Link to="/recover">Recover vault</Link> · <Link to="/fl/head">Head simulation sign-in</Link>
         </p>
       )}
     </AuthFrame>

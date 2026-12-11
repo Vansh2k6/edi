@@ -9,6 +9,7 @@
  *  - No auto-download: files decrypt and save only on explicit button click.
  */
 import { useEffect, useRef, useState } from 'react';
+import { saveBlob } from '../../download';
 import { useParams } from 'react-router-dom';
 import { decodeShareKey, extractShareKeyFromHash } from '../../crypto/share';
 import {
@@ -110,12 +111,7 @@ export function RecipientSharePage() {
         key,
         deviceName,
       );
-      const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
+      saveBlob(new Blob([bytes as BlobPart]), filename);
       if (share?.access_mode === 'one_time') {
         setConsumedNotice(true);
       }

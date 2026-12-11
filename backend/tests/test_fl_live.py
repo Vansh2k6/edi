@@ -193,6 +193,27 @@ async def test_c1_manual_run_round_and_stop_builds_signed_artifact():
             t.cancel()
 
 
+@pytest.mark.asyncio
+async def test_saved_model_remembers_vault_contributor_after_disconnect():
+    _session, coord, _hub, rec, _nodes, tasks = await _setup()
+    # LocalNode uses the same update protocol; mark its real connection as a vault client.
+    coord.nodes["bank"].client_kind = "vault"
+    try:
+        await coord.request_round("manual")
+        deadline = asyncio.get_running_loop().time() + 10
+        while not any(e["type"] == "aggregated" for e in rec.admin):
+            assert asyncio.get_running_loop().time() < deadline
+            await asyncio.sleep(0.05)
+        await coord.remove_node("bank", reason="consent_withdrawn")
+        await coord.stop()
+        assert coord.artifact["metrics"]["vault_nodes"] == ["bank-1"]
+        assert coord.artifact["trained_on"].startswith("vault-metadata-and-synthetic-base:")
+    finally:
+        coord._abort.set()
+        for task in tasks:
+            task.cancel()
+
+
 def test_c3_live_events_never_project_to_node_or_public():
     ev = Event(
         "data_event",
@@ -283,6 +304,14 @@ def test_run_round_and_stop_happy_path(client):
     headers = _admin_headers(client)
     data = _make_live_session(client, headers)
     sid = data["session_id"]
+    assert (
+        client.post(
+            f"/api/v1/fl/sessions/{sid}/local-nodes",
+            headers=headers,
+            json={"profiles": ["bank", "hospital"]},
+        ).status_code
+        == 200
+    )
     r = client.post(f"/api/v1/fl/sessions/{sid}/start", headers=headers)
     assert r.status_code == 200, r.text
     r = client.post(f"/api/v1/fl/sessions/{sid}/run-round", headers=headers)
@@ -291,6 +320,15 @@ def test_run_round_and_stop_happy_path(client):
     r = client.post(f"/api/v1/fl/sessions/{sid}/stop", headers=headers)
     assert r.status_code == 200, r.text
     assert r.json()["data"]["status"] == "done"
+
+
+def test_start_rejects_an_empty_head_session(client):
+    headers = _admin_headers(client)
+    data = _make_live_session(client, headers)
+    assert (
+        client.post(f"/api/v1/fl/sessions/{data['session_id']}/start", headers=headers).status_code
+        == 400
+    )
 
 
 def test_run_round_rejected_for_rounds_mode(client):

@@ -5,6 +5,7 @@ Protocols. Migrating to Supabase means implementing them over Postgres +
 Storage and flipping the backend config flags; zero call-site changes
 elsewhere in the codebase.
 """
+
 from __future__ import annotations
 
 from typing import Protocol
@@ -37,6 +38,8 @@ class UserStore(Protocol):
     def get_user_by_email(self, email: str) -> dict | None: ...
 
     def update_user(self, user_id: str, **fields) -> dict | None: ...
+
+    def consume_backup_code(self, user_id: str, code_hash: str) -> bool: ...
 
     def list_users(self) -> list[dict]: ...
 

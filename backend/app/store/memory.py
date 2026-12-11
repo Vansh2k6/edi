@@ -5,8 +5,10 @@ THE SEAM: everything the rest of the codebase touches is `db`, `blobs`,
 writing a Postgres/Storage implementation of these protocols and flipping
 VAULT_DB_BACKEND / VAULT_BLOB_BACKEND — no call-site changes.
 """
+
 from __future__ import annotations
 
+import hmac
 import threading
 import time
 from collections.abc import Callable
@@ -75,8 +77,8 @@ class MemoryUserStore(UserStore):
     bugs that a Postgres migration would silently expose."""
 
     def __init__(self) -> None:
-        self.users: dict[str, dict] = {}          # user_id -> record
-        self._by_email: dict[str, str] = {}       # lower(email) -> user_id
+        self.users: dict[str, dict] = {}  # user_id -> record
+        self._by_email: dict[str, str] = {}  # lower(email) -> user_id
         self._lock = threading.Lock()
 
     def create_user(self, **fields) -> dict:
@@ -99,6 +101,19 @@ class MemoryUserStore(UserStore):
             uid = self._by_email.get(email.lower())
             u = self.users.get(uid) if uid else None
             return dict(u) if u else None
+
+    def consume_backup_code(self, user_id: str, code_hash: str) -> bool:
+        with self._lock:
+            user = self.users.get(user_id)
+            if not user:
+                return False
+            codes = list(user.get("backup_code_hashes") or [])
+            match = next((c for c in codes if hmac.compare_digest(c, code_hash)), None)
+            if match is None:
+                return False
+            codes.remove(match)
+            self.users[user_id] = {**user, "backup_code_hashes": codes}
+            return True
 
     def update_user(self, user_id: str, **fields) -> dict | None:
         with self._lock:

@@ -1,4 +1,5 @@
 """Error codes per ARCHITECTURE §8.1."""
+
 from __future__ import annotations
 
 ERROR_CODES = {
@@ -13,6 +14,7 @@ ERROR_CODES = {
     "CLASSIFICATION_MISMATCH": 422,
     "RATE_LIMITED": 429,
     "INTERNAL_ERROR": 500,
+    "MAIL_DELIVERY_FAILED": 503,
 }
 
 

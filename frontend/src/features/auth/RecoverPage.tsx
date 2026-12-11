@@ -153,7 +153,7 @@ export default function RecoverPage() {
             <span className="auth-label">{useBackup ? 'Backup code' : '6-digit TOTP code'}</span>
             <input
               className="auth-code"
-              maxLength={useBackup ? 16 : 6}
+              maxLength={useBackup ? 64 : 6}
               value={totp}
               onChange={(e) =>
                 setTotp(useBackup ? e.target.value.trim() : e.target.value.replace(/\D/g, ''))

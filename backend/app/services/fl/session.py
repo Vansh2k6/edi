@@ -113,6 +113,8 @@ class NodeConn:
     inbox: asyncio.Queue = field(default_factory=asyncio.Queue)
     receiver: Any = None
     seen_rounds: set[int] = field(default_factory=set)
+    user_id: str | None = None
+    auth_epoch: int = 0
 
 
 @dataclass

@@ -1,4 +1,5 @@
 """Phase 0 flags: refresh-cookie Secure and single-port SPA serving."""
+
 from __future__ import annotations
 
 import base64
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from app.core import config
 from app.main import mount_spa
+from tests.conftest import otp_from_outbox
 
 EMAIL = "flag@example.com"
 PASSWORD = "correct-horse-battery"
@@ -22,7 +24,7 @@ def _login_for_cookie(client: TestClient):
         "/api/v1/auth/register",
         json={"email": EMAIL, "password": PASSWORD, "name": "Flag"},
     )
-    otp = r.json()["data"]["dev_otp"]
+    otp = otp_from_outbox(EMAIL)
     r = client.post("/api/v1/auth/verify-otp", json={"email": EMAIL, "otp_code": otp})
     token = r.json()["data"]["access_token"]
     h = {"Authorization": f"Bearer {token}"}
@@ -32,12 +34,19 @@ def _login_for_cookie(client: TestClient):
     client.post(
         "/api/v1/auth/register-kek",
         headers=h,
-        json={"wrapped_kek_b64": wrapped, "kdf_params": {"m": 65536, "t": 3, "p": 1}, "salt_b64": salt},
+        json={
+            "wrapped_kek_b64": wrapped,
+            "kdf_params": {"m": 65536, "t": 3, "p": 1},
+            "salt_b64": salt,
+        },
     )
     client.post(
         "/api/v1/auth/register-recovery",
         headers=h,
-        json={"wrapped_kek_b64": wrapped, "iv_b64": base64.b64encode(secrets.token_bytes(12)).decode()},
+        json={
+            "wrapped_kek_b64": wrapped,
+            "iv_b64": base64.b64encode(secrets.token_bytes(12)).decode(),
+        },
     )
     client.post(
         "/api/v1/auth/recovery/confirm",

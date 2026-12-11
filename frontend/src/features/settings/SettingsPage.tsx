@@ -19,6 +19,7 @@ import { refreshSession, useLiveSession } from '../auth/session';
 import { lockVault } from '../auth/unlock';
 import '../vault/files.css';
 import './settings.css';
+import { Link } from 'react-router-dom';
 
 export function SettingsPage() {
   const { me, unlocked } = useLiveSession();
@@ -38,6 +39,8 @@ export function SettingsPage() {
   // Login password
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
   const [pwMsg, setPwMsg] = useState<string | null>(null);
 
   // MFA backup codes
@@ -73,13 +76,23 @@ export function SettingsPage() {
     e.preventDefault();
     setErr(null);
     setPwMsg(null);
+    if (newPw !== confirmPw) {
+      setErr('New login passwords do not match.');
+      return;
+    }
+    setPwBusy(true);
     try {
       await changePassword(oldPw, newPw);
       setOldPw('');
       setNewPw('');
-      setPwMsg('Login password updated. Your vault passphrase and keys are unchanged.');
+      setConfirmPw('');
+      lockVault();
+      clearAuth();
+      refreshSession();
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : 'Could not change login password');
+    } finally {
+      setPwBusy(false);
     }
   }
 
@@ -189,10 +202,19 @@ export function SettingsPage() {
           </form>
         </Card>
 
+        <Card title="Learning and activity">
+          <p className="page-sub">Choose whether this device participates in FL, or review account activity.</p>
+          <div className="fl-actions">
+            <Link className="btn btn-secondary btn-sm" to="/vault/learn">Manage FL consent</Link>
+            <Link className="btn btn-secondary btn-sm" to="/audit">Audit trail</Link>
+            <Link className="btn btn-secondary btn-sm" to="/alerts">Security alerts</Link>
+          </div>
+        </Card>
+
         <Card title="Change login password">
           <p className="page-sub">
             Updates your account authentication password only — does not affect your vault
-            passphrase or encrypted files.
+            passphrase or encrypted files. After changing it, sign in again on all devices.
           </p>
           <form className="settings-form" onSubmit={(e) => void handlePasswordChange(e)}>
             <div className="settings-row">
@@ -201,6 +223,7 @@ export function SettingsPage() {
                 <input
                   type="password"
                   value={oldPw}
+                  autoComplete="current-password"
                   onChange={(e) => setOldPw(e.target.value)}
                   required
                 />
@@ -211,9 +234,15 @@ export function SettingsPage() {
                   type="password"
                   minLength={12}
                   value={newPw}
+                  autoComplete="new-password"
                   onChange={(e) => setNewPw(e.target.value)}
                   required
                 />
+              </label>
+              <label className="field" style={{ marginTop: 0 }}>
+                <span className="field-label">Confirm new login password</span>
+                <input type="password" value={confirmPw} minLength={12} autoComplete="new-password"
+                  onChange={(e) => setConfirmPw(e.target.value)} required />
               </label>
             </div>
             {pwMsg && (
@@ -222,8 +251,8 @@ export function SettingsPage() {
               </p>
             )}
             <div>
-              <button type="submit" className="btn btn-secondary btn-sm">
-                Update login password
+              <button type="submit" className="btn btn-secondary btn-sm" disabled={pwBusy}>
+                {pwBusy ? 'Updating…' : 'Update login password'}
               </button>
             </div>
           </form>

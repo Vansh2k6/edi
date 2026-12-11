@@ -13,10 +13,10 @@ export interface HeadStream {
   connected: boolean;
   error: string | null;
   startSession: (config?: Record<string, unknown>) => Promise<string | null>;
-  control: (action: 'start' | 'abort' | 'revoke-codes', sessionId: string) => Promise<boolean>;
+  control: (action: 'start' | 'abort' | 'revoke-codes' | 'run-round' | 'stop', sessionId: string) => Promise<boolean>;
   addLocalNodes: (sessionId: string, profiles: string[], rogue?: 'rows' | 'poison') => Promise<boolean>;
   fetchArtifact: (sessionId: string) => Promise<Record<string, unknown> | null>;
-  fetchLedger: (sessionId: string) => Promise<{ entries: Record<string, unknown>[]; head: string } | null>;
+  fetchLedger: (sessionId: string) => Promise<{ entries: Record<string, unknown>[]; head: string; canonical_bodies?: string[] } | null>;
   sessionId: string | null;
   joinCode: string | null;
   audienceToken: string | null;
@@ -37,6 +37,9 @@ export function useHeadStream(getToken: () => string | null): HeadStream {
   const [joinCode, setJoinCode] = useState<string | null>(null);
   const [audienceToken, setAudienceToken] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeSessionRef = useRef<string | null>(null);
   const sinceRef = useRef(0);
   const tokenRef = useRef(getToken);
   tokenRef.current = getToken;
@@ -51,7 +54,10 @@ export function useHeadStream(getToken: () => string | null): HeadStream {
   }, []);
 
   const connect = useCallback(
-    (sid: string) => {
+    function openStream(sid: string) {
+      activeSessionRef.current = sid;
+      if (heartbeatRef.current) clearInterval(heartbeatRef.current);
+      if (reconnectRef.current) clearTimeout(reconnectRef.current);
       if (wsRef.current) {
         try {
           wsRef.current.close();
@@ -77,6 +83,9 @@ export function useHeadStream(getToken: () => string | null): HeadStream {
           }),
         );
         setConnected(true);
+        heartbeatRef.current = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }));
+        }, 15000);
       };
       ws.onmessage = (ev) => {
         try {
@@ -86,12 +95,22 @@ export function useHeadStream(getToken: () => string | null): HeadStream {
         }
       };
       ws.onerror = () => setError('Admin stream error');
-      ws.onclose = () => setConnected(false);
+      ws.onclose = event => {
+        if (wsRef.current !== ws) return;
+        if (heartbeatRef.current) clearInterval(heartbeatRef.current);
+        setConnected(false);
+        if (activeSessionRef.current === sid && event.code !== 4401 && event.code !== 4403) {
+          reconnectRef.current = setTimeout(() => openStream(sid), 1500);
+        }
+      };
     },
     [apply],
   );
 
   useEffect(() => () => {
+    activeSessionRef.current = null;
+    if (heartbeatRef.current) clearInterval(heartbeatRef.current);
+    if (reconnectRef.current) clearTimeout(reconnectRef.current);
     try {
       wsRef.current?.close();
     } catch {
@@ -131,6 +150,9 @@ export function useHeadStream(getToken: () => string | null): HeadStream {
           body: JSON.stringify(config ?? {}),
         });
         const sid = String(data.session_id ?? '');
+        sinceRef.current = 0;
+        setState(initialHeadState);
+        setError(null);
         setSessionId(sid || null);
         setJoinCode(typeof data.join_code === 'string' ? data.join_code : null);
         setAudienceToken(typeof data.audience_token === 'string' ? data.audience_token : null);
@@ -145,7 +167,7 @@ export function useHeadStream(getToken: () => string | null): HeadStream {
   );
 
   const control = useCallback(
-    async (action: 'start' | 'abort' | 'revoke-codes', sid: string) => {
+    async (action: 'start' | 'abort' | 'revoke-codes' | 'run-round' | 'stop', sid: string) => {
       try {
         await rest(`/api/v1/fl/sessions/${sid}/${action}`, { method: 'POST' });
         return true;
@@ -192,7 +214,9 @@ export function useHeadStream(getToken: () => string | null): HeadStream {
         const entries = Array.isArray(data.entries)
           ? (data.entries as Record<string, unknown>[])
           : [];
-        return { entries, head: String(data.head ?? '') };
+        const canonical_bodies = Array.isArray(data.canonical_bodies) && data.canonical_bodies.every(x => typeof x === 'string')
+          ? data.canonical_bodies as string[] : undefined;
+        return { entries, head: String(data.head ?? ''), canonical_bodies };
       } catch {
         return null;
       }
@@ -209,6 +233,23 @@ export function useHeadStream(getToken: () => string | null): HeadStream {
     },
     [connect],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    void rest('/api/v1/fl/active-session').then(data => {
+      if (cancelled || activeSessionRef.current || !data.session || typeof data.session !== 'object') return;
+      const saved = data.session as Record<string, unknown>;
+      const sid = String(saved.session_id ?? '');
+      if (!sid) return;
+      setSessionId(sid);
+      setJoinCode(typeof saved.join_code === 'string' && saved.join_code ? saved.join_code : null);
+      setAudienceToken(typeof saved.audience_token === 'string' && saved.audience_token ? saved.audience_token : null);
+      setState({ ...initialHeadState, status: saved.status === 'done' ? 'done' : saved.status === 'aborted' ? 'aborted' : saved.status === 'running' ? 'running' : 'lobby',
+        config: saved.config as Record<string, unknown>, ledgerHead: String(saved.ledger_head ?? '') });
+      connect(sid);
+    }).catch(() => { /* A fresh Head has no session yet. */ });
+    return () => { cancelled = true; };
+  }, [rest, connect]);
 
   return {
     state,

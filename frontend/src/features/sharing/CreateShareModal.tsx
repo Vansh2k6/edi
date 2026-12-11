@@ -42,6 +42,7 @@ export function CreateShareModal({
   const [err, setErr] = useState<string | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   function toggleFile(dataId: string) {
     setSelected((prev) => {
@@ -79,12 +80,14 @@ export function CreateShareModal({
 
   async function copyUrl() {
     if (!shareUrl) return;
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
+      setCopyError('Clipboard access is unavailable. Select the link above and copy it manually.');
     }
   }
 
@@ -116,6 +119,7 @@ export function CreateShareModal({
                 {copied ? 'Copied' : 'Copy link'}
               </button>
             </div>
+            {copyError && <p role="alert" className="files-error">{copyError}</p>}
             <div className="share-warning-box">
               Copy and send this link now. Once cleared from memory (or on page reload), it cannot
               be reconstructed.

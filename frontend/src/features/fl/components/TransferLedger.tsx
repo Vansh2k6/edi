@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { saveBlob } from '../../../download';
 
-import { canonicalJsonBytes, sha256HexPure } from '../engine/sha256';
+import { canonicalJsonBytes, sha256HexPure, stableStringify } from '../engine/sha256';
 import { fmtChecks, fmtNum } from './format';
 
 export interface LedgerEntry {
@@ -25,9 +26,9 @@ export interface LedgerEntry {
 
 const ZERO = '0'.repeat(64);
 
-function entryHash(prev: string, entryWithoutHash: Record<string, unknown>): string {
+function entryHash(prev: string, entryWithoutHash: Record<string, unknown>, canonicalBody?: string): string {
   const prevBytes = new TextEncoder().encode(prev);
-  const body = canonicalJsonBytes(entryWithoutHash);
+  const body = canonicalBody === undefined ? canonicalJsonBytes(entryWithoutHash) : new TextEncoder().encode(canonicalBody);
   const all = new Uint8Array(prevBytes.length + body.length);
   all.set(prevBytes, 0);
   all.set(body, prevBytes.length);
@@ -35,7 +36,8 @@ function entryHash(prev: string, entryWithoutHash: Record<string, unknown>): str
 }
 
 /** Pure-JS chain verify (8.5): hash = sha256(prev || canonical(entry w/o hash)). */
-export function verifyChain(entries: LedgerEntry[]): { ok: boolean; brokenAt: number | null } {
+export function verifyChain(entries: LedgerEntry[], canonicalBodies?: string[], expectedHead?: string | null): { ok: boolean; brokenAt: number | null } {
+  if (canonicalBodies && canonicalBodies.length !== entries.length) return { ok: false, brokenAt: 0 };
   let prev = ZERO;
   for (let index = 0; index < entries.length; index++) {
     const entry = entries[index] as LedgerEntry;
@@ -45,21 +47,29 @@ export function verifyChain(entries: LedgerEntry[]): { ok: boolean; brokenAt: nu
     for (const [k, v] of Object.entries(entry)) {
       if (k !== 'hash') body[k] = v;
     }
-    if (entryHash(prev, body) !== entry.hash) return { ok: false, brokenAt: index };
+    const canonicalBody = canonicalBodies?.[index];
+    if (canonicalBody !== undefined) {
+      try {
+        if (stableStringify(JSON.parse(canonicalBody)) !== stableStringify(body)) return { ok: false, brokenAt: index };
+      } catch { return { ok: false, brokenAt: index }; }
+    }
+    if (entryHash(prev, body, canonicalBody) !== entry.hash) return { ok: false, brokenAt: index };
     prev = entry.hash;
   }
+  if (expectedHead && prev !== expectedHead) return { ok: false, brokenAt: entries.length };
   return { ok: true, brokenAt: null };
 }
 
-export function TransferLedger({ entries, head }: { entries: LedgerEntry[]; head?: string | null }) {
+export function TransferLedger({ entries, head, canonicalBodies }: { entries: LedgerEntry[]; head?: string | null; canonicalBodies?: string[] }) {
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { setResult(null); }, [entries]);
 
   const runVerify = () => {
     setBusy(true);
     // Yield so the button can paint "Verifying…" on long chains.
     window.setTimeout(() => {
-      const { ok, brokenAt } = verifyChain(entries);
+      const { ok, brokenAt } = verifyChain(entries, canonicalBodies, head);
       setResult(
         ok
           ? `✓ Chain OK — ${entries.length} entries verified in the browser`
@@ -70,14 +80,9 @@ export function TransferLedger({ entries, head }: { entries: LedgerEntry[]; head
   };
 
   const download = () => {
-    const payload = JSON.stringify({ entries, head: head ?? entries[entries.length - 1]?.hash ?? ZERO }, null, 2);
+    const payload = JSON.stringify({ entries, canonical_bodies: canonicalBodies, head: head ?? entries[entries.length - 1]?.hash ?? ZERO }, null, 2);
     const blob = new Blob([payload], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'fl-transfer-ledger.json';
-    a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, 'fl-transfer-ledger.json');
   };
 
   return (

@@ -1,5 +1,6 @@
 """Phase 1 acceptance: register → OTP → onboarding keys → MFA → 2-step login
 → refresh rotation → logout blacklist."""
+
 from __future__ import annotations
 
 import base64
@@ -7,7 +8,7 @@ import secrets
 
 from fastapi.testclient import TestClient
 
-from tests.conftest import full_onboard, register_and_verify
+from tests.conftest import full_onboard, otp_from_outbox, register_and_verify
 
 
 def test_health(client: TestClient):
@@ -22,8 +23,14 @@ def test_register_duplicate_email(client: TestClient):
     body = {"email": "dup@example.com", "password": "long-enough-password", "name": "D"}
     assert client.post("/api/v1/auth/register", json=body).status_code == 201
     # Complete verification → the email becomes a hard duplicate.
-    otp = client.post("/api/v1/auth/register", json=body).json()["data"]["dev_otp"]
-    assert client.post("/api/v1/auth/verify-otp", json={"email": body["email"], "otp_code": otp}).status_code == 200
+    client.post("/api/v1/auth/register", json=body)
+    otp = otp_from_outbox(body["email"])
+    assert (
+        client.post(
+            "/api/v1/auth/verify-otp", json={"email": body["email"], "otp_code": otp}
+        ).status_code
+        == 200
+    )
     assert client.post("/api/v1/auth/register", json=body).status_code == 409
 
 
@@ -112,12 +119,37 @@ def test_totp_login_succeeds_repeatedly_attempts_counter_resets(client: TestClie
     h = {"Authorization": f"Bearer {ctx['onboarding_token']}"}
     wrapped = base64.b64encode(secrets.token_bytes(48)).decode()
     salt = base64.b64encode(secrets.token_bytes(16)).decode()
-    assert client.post("/api/v1/auth/register-kek", headers=h,
-                       json={"wrapped_kek_b64": wrapped, "kdf_params": {"m": 65536, "t": 3, "p": 1}, "salt_b64": salt}).status_code == 200
-    assert client.post("/api/v1/auth/register-recovery", headers=h,
-                       json={"wrapped_kek_b64": wrapped, "iv_b64": base64.b64encode(secrets.token_bytes(12)).decode()}).status_code == 200
-    assert client.post("/api/v1/auth/recovery/confirm", headers=h,
-                       json={"confirmed_at": "2026-09-24T00:00:00Z"}).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/register-kek",
+            headers=h,
+            json={
+                "wrapped_kek_b64": wrapped,
+                "kdf_params": {"m": 65536, "t": 3, "p": 1},
+                "salt_b64": salt,
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/register-recovery",
+            headers=h,
+            json={
+                "wrapped_kek_b64": wrapped,
+                "iv_b64": base64.b64encode(secrets.token_bytes(12)).decode(),
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/recovery/confirm",
+            headers=h,
+            json={"confirmed_at": "2026-09-24T00:00:00Z"},
+        ).status_code
+        == 200
+    )
     secret = enroll_mfa_capture_secret(client, ctx["onboarding_token"])
 
     import pyotp
@@ -131,11 +163,15 @@ def test_totp_login_succeeds_repeatedly_attempts_counter_resets(client: TestClie
         # so each round must present a fresh-window code.
         auth_mod._TOTP_NOW = lambda r=round_no, f=real_now: f() + 31 * r
         try:
-            r = client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": ctx["password"]})
+            r = client.post(
+                "/api/v1/auth/login", json={"email": ctx["email"], "password": ctx["password"]}
+            )
             assert r.status_code == 200, r.text
             session_token = r.json()["data"]["session_token"]
             code = pyotp.TOTP(secret).at(real_now() + 31 * round_no)
-            r = client.post("/api/v1/auth/login/mfa", json={"session_token": session_token, "totp_code": code})
+            r = client.post(
+                "/api/v1/auth/login/mfa", json={"session_token": session_token, "totp_code": code}
+            )
             assert r.status_code == 200, f"round {round_no}: {r.text}"
         finally:
             auth_mod._TOTP_NOW = real_now
@@ -154,18 +190,46 @@ def test_totp_attempts_counter_cleared_after_success(client: TestClient):
     h = {"Authorization": f"Bearer {ctx['onboarding_token']}"}
     wrapped = base64.b64encode(secrets.token_bytes(48)).decode()
     salt = base64.b64encode(secrets.token_bytes(16)).decode()
-    assert client.post("/api/v1/auth/register-kek", headers=h,
-                       json={"wrapped_kek_b64": wrapped, "kdf_params": {"m": 65536, "t": 3, "p": 1}, "salt_b64": salt}).status_code == 200
-    assert client.post("/api/v1/auth/register-recovery", headers=h,
-                       json={"wrapped_kek_b64": wrapped, "iv_b64": base64.b64encode(secrets.token_bytes(12)).decode()}).status_code == 200
-    assert client.post("/api/v1/auth/recovery/confirm", headers=h,
-                       json={"confirmed_at": "2026-09-24T00:00:00Z"}).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/register-kek",
+            headers=h,
+            json={
+                "wrapped_kek_b64": wrapped,
+                "kdf_params": {"m": 65536, "t": 3, "p": 1},
+                "salt_b64": salt,
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/register-recovery",
+            headers=h,
+            json={
+                "wrapped_kek_b64": wrapped,
+                "iv_b64": base64.b64encode(secrets.token_bytes(12)).decode(),
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/recovery/confirm",
+            headers=h,
+            json={"confirmed_at": "2026-09-24T00:00:00Z"},
+        ).status_code
+        == 200
+    )
     secret = enroll_mfa_capture_secret(client, ctx["onboarding_token"])
 
     r = client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": ctx["password"]})
     session_token = r.json()["data"]["session_token"]
     uid = kv_defaults.mfa_session_key(session_token)
-    r = client.post("/api/v1/auth/login/mfa", json={"session_token": session_token, "totp_code": totp_now(secret)})
+    r = client.post(
+        "/api/v1/auth/login/mfa",
+        json={"session_token": session_token, "totp_code": totp_now(secret)},
+    )
     assert r.status_code == 200
     assert kv.get(kv_defaults.totp_attempts_key(kv.get(uid) or "")) is None
 
@@ -198,13 +262,28 @@ def test_password_change(client: TestClient):
     )
     assert r.status_code == 200
     # old password fails, new works
-    assert client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": ctx["password"]}).status_code == 401
-    assert client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": "brand-new-password-99"}).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": ctx["email"], "password": ctx["password"]}
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": ctx["email"], "password": "brand-new-password-99"}
+        ).status_code
+        == 200
+    )
 
 
 def test_schema_rejects_user_id_field(client: TestClient):
     """I7: user_id in a body is forbidden by extra=forbid."""
-    body = {"email": "idortest@example.com", "password": "long-enough-password", "name": "X", "user_id": "usr_999"}
+    body = {
+        "email": "idortest@example.com",
+        "password": "long-enough-password",
+        "name": "X",
+        "user_id": "usr_999",
+    }
     r = client.post("/api/v1/auth/register", json=body)
     assert r.status_code == 400
 
@@ -213,16 +292,31 @@ def test_forgot_and_reset_password(client: TestClient):
     ctx = full_onboard(client, "forgot@example.com")
     r = client.post("/api/v1/auth/password/forgot", json={"email": ctx["email"]})
     assert r.status_code == 200
-    otp = r.json()["data"]["dev_otp"]
+    otp = otp_from_outbox(ctx["email"])
     assert len(otp) == 6
 
     r = client.post(
         "/api/v1/auth/password/reset",
-        json={"email": ctx["email"], "otp_code": otp, "new_password": "reset-password-999"},
+        json={
+            "email": ctx["email"],
+            "otp_code": otp,
+            "new_password": "reset-password-999",
+            "backup_code": ctx["backup_codes_left"][0],
+        },
     )
     assert r.status_code == 200
-    assert client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": ctx["password"]}).status_code == 401
-    assert client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": "reset-password-999"}).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": ctx["email"], "password": ctx["password"]}
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": ctx["email"], "password": "reset-password-999"}
+        ).status_code
+        == 200
+    )
 
 
 def test_recovery_backup_works_with_full_token(client: TestClient):

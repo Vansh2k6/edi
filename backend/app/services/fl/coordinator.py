@@ -72,6 +72,7 @@ class Coordinator:
     _baselines: dict[str, Any] | None = None
     _ceiling_weights: list[float] = field(default_factory=list)
     _final_profiles: list[str] = field(default_factory=list)
+    _participating_vault_nodes: set[str] = field(default_factory=set)
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -93,6 +94,8 @@ class Coordinator:
     async def stop(self) -> None:
         if self.session.config.get("mode") == "live":
             self._abort.set()
+            if self._live_pending is not None:
+                await self._live_pending.put(("stop", None))
             await self._finish_live()
         else:
             await self.abort()
@@ -134,7 +137,14 @@ class Coordinator:
     # -- node registration --------------------------------------------------
 
     async def register_node(
-        self, *, profile: str, client_kind: str, n_train: int, transport: Transport
+        self,
+        *,
+        profile: str,
+        client_kind: str,
+        n_train: int,
+        transport: Transport,
+        user_id: str | None = None,
+        auth_epoch: int = 0,
     ) -> NodeConn:
         node_id = f"{profile}-1"
         previous = self.nodes.pop(profile, None)
@@ -149,6 +159,8 @@ class Coordinator:
             client_kind=client_kind,
             n_train=n_train,
             transport=transport,
+            user_id=user_id,
+            auth_epoch=auth_epoch,
         )
         self.nodes[profile] = conn
         if profile not in self.profiles_order:
@@ -188,6 +200,7 @@ class Coordinator:
         if conn is None:
             return
         conn.connected = False
+        conn.inbox.put_nowait({})  # Wake an in-flight round when consent is withdrawn.
         self.hub.remove_node(conn.node_id)
         # Never cancel the running receiver from inside itself: _receive_loop
         # calls remove_node, and a self-cancel would abort the publish below.
@@ -219,6 +232,18 @@ class Coordinator:
             if text is None:
                 await self.remove_node(conn.profile)
                 return
+            if conn.user_id is not None:
+                from app.core.security import auth_version
+                from app.store import kv_defaults
+                from app.store.container import kv
+
+                if (
+                    kv.get(kv_defaults.fl_vault_consent_key(conn.user_id)) is None
+                    or auth_version(conn.user_id) != conn.auth_epoch
+                ):
+                    await transport.close()
+                    await self.remove_node(conn.profile, reason="consent_or_session_expired")
+                    return
             raw = text.encode("utf-8") if isinstance(text, str) else bytes(text)
             log_frame(self.session.session_id, "in", "frame", len(raw))
             try:
@@ -600,29 +625,10 @@ class Coordinator:
         if self._live_pending is not None:
             await self._live_pending.put(("data_event", conn.node_id))
 
-    async def _run_live(self) -> None:
+    def _prepare_live_evaluation(self, profiles: list[str]) -> None:
         cfg = self.session.config
         seed = int(cfg["seed"])
         max_rounds = int(cfg["max_rounds"])
-        timeout = float(cfg["round_timeout_s"])
-        min_nodes = int(cfg["min_nodes"])
-        quorum = str(cfg["quorum"])
-        async with self._lock:
-            self.session.status = "running"
-            self.session.save()
-        await self.hub.publish(
-            Event(
-                "session_started",
-                {
-                    "config": dict(cfg),
-                    "status": "running",
-                    "rounds_total": max_rounds,
-                    "node_count": len(self.nodes),
-                },
-            )
-        )
-        self._anchor("fl.session.started")
-        profiles = list(self.profiles_order)
         self._final_profiles = profiles
         partitions: dict[str, Any] = {}
         for name in profiles:
@@ -659,6 +665,29 @@ class Coordinator:
             "note": "excludes live vault rows",
         }
         self._baselines_sent = True
+
+    async def _run_live(self) -> None:
+        cfg = self.session.config
+        max_rounds = int(cfg["max_rounds"])
+        timeout = float(cfg["round_timeout_s"])
+        min_nodes = int(cfg["min_nodes"])
+        quorum = str(cfg["quorum"])
+        async with self._lock:
+            self.session.status = "running"
+            self.session.save()
+        await self.hub.publish(
+            Event(
+                "session_started",
+                {
+                    "config": dict(cfg),
+                    "status": "running",
+                    "rounds_total": max_rounds,
+                    "node_count": len(self.nodes),
+                },
+            )
+        )
+        self._anchor("fl.session.started")
+        self._prepare_live_evaluation(list(self.profiles_order))
         if self._live_pending is None:
             return
         while not self._abort.is_set() and self.current_round < max_rounds:
@@ -720,6 +749,9 @@ class Coordinator:
         timeout: float,
         quorum: str,
     ) -> None:
+        profiles = [conn.profile for conn in current]
+        if profiles != self._final_profiles:
+            self._prepare_live_evaluation(profiles)
         self.current_round = rnd
         await self.hub.publish(
             Event("round_trigger", {"round": rnd, "trigger": trigger, "node_id": node_id})
@@ -791,12 +823,15 @@ class Coordinator:
         final_metrics = (
             {"mae": 0.0, "r2": 0.0, "acc": 0.0} if test is None else self._final_metrics(test)
         )
-        vault_nodes = sorted({c.node_id for c in self.nodes.values() if c.client_kind == "vault"})
+        vault_nodes = sorted(self._participating_vault_nodes)
         self.artifact = build_artifact(
             w=[float(v) for v in self.global_model.w],
             b=float(self.global_model.b),
             version="fl-session-v1",
-            trained_on="synthetic-profiles:" + ",".join(self._final_profiles),
+            trained_on=(
+                "vault-metadata-and-synthetic-base:" if vault_nodes else "synthetic-profiles:"
+            )
+            + ",".join(self._final_profiles),
             rounds=self.current_round,
             seed=int(self.session.config["seed"]),
             metrics={
@@ -1108,6 +1143,11 @@ class Coordinator:
         models = [LinearModel(a["w"], a["b"]) for a in accepted]
         counts = [a["n"] for a in accepted]
         contributors = [a["node_id"] for a in accepted]
+        self._participating_vault_nodes.update(
+            conn.node_id
+            for conn in self.nodes.values()
+            if conn.client_kind == "vault" and conn.node_id in contributors
+        )
         new_model = weighted_average(models, counts)
         recomputed = weighted_average(models, counts)
         match = bool(

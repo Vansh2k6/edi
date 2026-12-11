@@ -111,6 +111,7 @@ export function SharingPage() {
       window.setTimeout(() => setCopiedId((cur) => (cur === shareId ? null : cur)), 2000);
     } catch {
       setCopiedId(null);
+      setError('Clipboard access is unavailable. Open the share details and copy the link manually if it is still available in this session.');
     }
   }
 

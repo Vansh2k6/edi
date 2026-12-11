@@ -8,6 +8,7 @@ Both families satisfy the Protocols in store/base.py, so no call site
 upstream changes. The supabase path applies its DDL idempotently when the
 bundle is constructed (i.e. at import time in supabase mode).
 """
+
 from __future__ import annotations
 
 import hmac
@@ -140,9 +141,7 @@ class ShareRegistry:
             if share_id in self._shares:
                 raise ValueError(f"duplicate share_id: {share_id}")
             self._shares[share_id] = record
-            self._items[share_id] = {
-                it["data_id"]: it["rewrapped_dek_b64"] for it in items
-            }
+            self._items[share_id] = {it["data_id"]: it["rewrapped_dek_b64"] for it in items}
         return {
             **record,
             "data_ids": [it["data_id"] for it in items],
@@ -421,14 +420,19 @@ def _now() -> str:
 # --- backend selection (after class definitions; read at import/reload) -----
 _DB_BACKEND = os.environ.get("VAULT_DB_BACKEND", "memory")
 
-if _DB_BACKEND == "supabase":
+if _DB_BACKEND in ("supabase", "sqlite"):
     from app.store.supabase.container import build_blob_store, build_supabase_stores
 
     users: UserStore
     keys: KeyStore
     kv: KVStore
     audit: AuditStore
-    users, keys, kv, files, shares, audit = build_supabase_stores()  # type: ignore[assignment]
+    if _DB_BACKEND == "sqlite":
+        from app.store.disk import build_sqlite_stores
+
+        users, keys, kv, files, shares, audit = build_sqlite_stores()  # type: ignore[assignment]
+    else:
+        users, keys, kv, files, shares, audit = build_supabase_stores()  # type: ignore[assignment]
     blobs: BlobStore = build_blob_store()
 else:
     kv: KVStore = MemoryKV()

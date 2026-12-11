@@ -10,8 +10,12 @@ from privacyfl.ledger import Ledger, main, verify_chain
 def _ledger() -> Ledger:
     ledger = Ledger({"profiles": ["bank", "hospital"], "rounds": 2, "seed": 42})
     ledger.append({"dir": "out", "round": 1, "node_id": "bank-1", "w": [0, 0, 0, 0, 0], "b": 0.0})
-    ledger.append({"dir": "in", "round": 1, "node_id": "bank-1", "w": [1, 2, 3, 4, 5], "b": 0.1, "n": 480})
-    ledger.append({"dir": "in", "round": 1, "node_id": "hospital-1", "w": [5, 4, 3, 2, 1], "b": 0.2, "n": 320})
+    ledger.append(
+        {"dir": "in", "round": 1, "node_id": "bank-1", "w": [1, 2, 3, 4, 5], "b": 0.1, "n": 480}
+    )
+    ledger.append(
+        {"dir": "in", "round": 1, "node_id": "hospital-1", "w": [5, 4, 3, 2, 1], "b": 0.2, "n": 320}
+    )
     return ledger
 
 
@@ -53,4 +57,26 @@ def test_cli_verify_round_trip(tmp_path) -> None:
 def test_empty_ledger_fails_cli(tmp_path) -> None:
     path = tmp_path / "empty.json"
     path.write_text(json.dumps({"entries": [], "head": "0" * 64}), encoding="utf-8")
+    assert main(["verify", str(path)]) == 1
+
+
+def test_browser_download_preserves_hash_bytes_and_rejects_tampering(tmp_path) -> None:
+    from privacyfl.artifact import canonical_json_bytes
+
+    ledger = _ledger()
+    data = ledger.to_json()
+    data["canonical_bodies"] = [
+        canonical_json_bytes({k: v for k, v in entry.items() if k != "hash"}).decode()
+        for entry in data["entries"]
+    ]
+    # JSON.stringify in a browser renders 0.0 as 0, but the hashed bytes survive.
+    data["entries"][1]["b"] = 0
+    path = tmp_path / "browser-ledger.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert main(["verify", str(path)]) == 0
+    data["entries"][1]["b"] = False
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert main(["verify", str(path)]) == 1
+    data["entries"][1]["b"] = 99
+    path.write_text(json.dumps(data), encoding="utf-8")
     assert main(["verify", str(path)]) == 1

@@ -21,7 +21,11 @@ else
   echo "[run_demo] frontend/dist is up to date"
 fi
 
-if [ -x "$BACKEND/venv/Scripts/python.exe" ]; then
+if [ -x "$ROOT/.venv/bin/python" ]; then
+  PY="$ROOT/.venv/bin/python"
+elif [ -x "$ROOT/.venv/Scripts/python.exe" ]; then
+  PY="$ROOT/.venv/Scripts/python.exe"
+elif [ -x "$BACKEND/venv/Scripts/python.exe" ]; then
   PY="$BACKEND/venv/Scripts/python.exe"
 elif [ -x "$BACKEND/venv/bin/python" ]; then
   PY="$BACKEND/venv/bin/python"
@@ -30,6 +34,8 @@ else
 fi
 
 export VAULT_SERVE_SPA=1
+export VAULT_ADMIN_EMAILS="${VAULT_ADMIN_EMAILS:-head@vault.local}"
+echo '[run_demo] SMTP must be available at 127.0.0.1:1025; MailHog inbox http://localhost:8025'
 # Local demo default: in-memory stores. Override to use Supabase/Postgres.
 export VAULT_DB_BACKEND="${VAULT_DB_BACKEND:-memory}"
 export VAULT_BLOB_BACKEND="${VAULT_BLOB_BACKEND:-memory}"

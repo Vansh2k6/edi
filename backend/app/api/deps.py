@@ -7,6 +7,7 @@ Scopes:
 Every route declares its dependency explicitly (AGENT.md §7). The token
 subject is the ONLY source of identity — never a body or path field (I7).
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -61,6 +62,13 @@ def require_onboarding_or_user(claims: dict = Depends(extract_claims)) -> str:
 
 
 def require_admin(claims: dict = Depends(extract_claims)) -> str:
+    require_user(claims)
     if claims.get("role") != "admin":
         raise ApiError("FORBIDDEN", "Admin role required")
     return claims["sub"]
+
+
+def require_fl_head(claims: dict = Depends(extract_claims)) -> str:
+    if claims.get("scope") == "fl_head" and claims.get("role") == "fl_head":
+        return claims["sub"]
+    return require_admin(claims)

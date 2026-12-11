@@ -86,7 +86,16 @@ def onboard(http: httpx.Client, email: str) -> dict:
         "/api/v1/auth/register", json={"email": email, "password": PW, "name": "Live Test"}
     )
     assert r.status_code == 201, r.text
-    otp = r.json()["data"]["dev_otp"]
+    # Codes are delivered by SMTP; never exposed through the application API.
+    import re
+
+    messages = httpx.get("http://127.0.0.1:8025/api/v2/messages?limit=100", timeout=5).json()[
+        "items"
+    ]
+    message = next(
+        m for m in messages if any(f"{to['Mailbox']}@{to['Domain']}" == email for to in m["To"])
+    )
+    otp = re.search(r"code: (\d{6})", message["Content"]["Body"])[1]
     r = http.post("/api/v1/auth/verify-otp", json={"email": email, "otp_code": otp})
     assert r.status_code == 200, r.text
     h = {"Authorization": f"Bearer {r.json()['data']['access_token']}"}

@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { saveBlob } from '../../download';
 import { Card } from '../../components/Card';
 import RiskChip from '../../components/RiskChip';
 import StatusChip from '../../components/StatusChip';
@@ -116,12 +117,7 @@ export function FileDetailPage() {
     setErr(null);
     try {
       const { filename: name, bytes } = await downloadAndDecrypt(file.data_id);
-      const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = name;
-      a.click();
-      URL.revokeObjectURL(url);
+      saveBlob(new Blob([bytes as BlobPart]), name);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Download failed');
     } finally {

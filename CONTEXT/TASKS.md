@@ -3,6 +3,18 @@
 **Legend** `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 **Priority** P0 = demo-critical · P1 = should ship · P2 = cut first
 **Size** S ≤ 0.5 day · M 0.5–2 days · L 2–5 days (one experienced full-stack dev) — **[Guessing]** calibrated, not measured; re-estimate after Phase 2.
+
+## Requested completion — 11 December 2026 (ADR-022)
+
+- [x] SMTP verification/reset delivery, local MailHog launcher/compose profile, remove API OTP disclosure.
+- [x] Local TOTP QR and manual fallback; independently decode browser screenshot and complete real TOTP enrollment.
+- [x] Atomic MFA backup-code password recovery, session invalidation, confirmed signed-in password change.
+- [x] Consent-driven automatic vault participation, waiting/retry/withdrawal, Head live controls and WebSocket proxy.
+- [x] Live Head ledger refresh and cross-language hash verification, including browser-download CLI verification.
+- [x] Backend/FL/frontend tests, lint/type/build, dependency audits, Semgrep and real-browser checks; evidence/limits in `docs/FINALISATION_RUNBOOK.md`.
+
+These items complete the requested flows. They do not mark every historical backlog
+item, external integration or production deployment complete.
 **Tags** `[ADR-xxx]` = governed by that ADR in `decision.md`. Tasks are written assuming every OPEN ADR resolves to its **recommendation**. If you reject one, revise the tagged tasks before starting them.
 
 **Rules for agents:** read `agent.md` first. One task per PR. Do not start a task whose dependencies or ADR are unresolved. Update the checkbox in the same PR.

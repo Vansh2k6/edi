@@ -1,5 +1,9 @@
 # Privacy Vault — Complete Project Handbook
 
+> Latest account, email and automatic FL behaviour: see
+> [11 December 2026 runbook](docs/FINALISATION_RUNBOOK.md). Historical status and
+> forward-plan statements below have not all been rewritten to match that change.
+
 **Project:** Personal Data Privacy Vault (VIT-IND-05)
 **Tagline:** *Cyber-Defense: Personal Data Privacy Vault using Privacy-Preserving AI & Encryption*
 **Document status:** Full as-built implementation record + complete forward plan

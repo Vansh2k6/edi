@@ -126,7 +126,7 @@ describe('FL v1.2 routes (Phase B)', () => {
         <Sidebar isAdmin />
       </MemoryRouter>,
     );
-    expect(screen.getByRole('link', { name: 'Head' }).getAttribute('href')).toBe('/fl/head');
+    expect(screen.getByRole('link', { name: 'FL Nodes' }).getAttribute('href')).toBe('/fl/head');
     expect(screen.queryByRole('link', { name: 'Overview' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Admin Audit' })).not.toBeInTheDocument();
@@ -137,7 +137,7 @@ describe('FL v1.2 routes (Phase B)', () => {
         <MobileTabBar isAdmin />
       </MemoryRouter>,
     );
-    expect(screen.getByRole('link', { name: 'Head' }).getAttribute('href')).toBe('/fl/head');
+    expect(screen.getByRole('link', { name: 'FL Nodes' }).getAttribute('href')).toBe('/fl/head');
     expect(screen.queryByRole('link', { name: 'FL Lab' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'More' })).not.toBeInTheDocument();
   });

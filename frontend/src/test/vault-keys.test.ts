@@ -139,7 +139,7 @@ describe('per-file DEK operations', () => {
     const back = await decryptFile(dek, iv, ct, 'dat_01');
     expect(Array.from(back)).toEqual(Array.from(payload));
     ct[5] = (ct[5] ?? 0) ^ 1;
-    expect(() => decryptFile(dek, iv, ct, 'dat_01')).rejects.toThrow(TamperedCiphertext);
+    await expect(decryptFile(dek, iv, ct, 'dat_01')).rejects.toThrow(TamperedCiphertext);
   });
 
   it('filename encrypt/decrypt round trips (ADR-006)', async () => {

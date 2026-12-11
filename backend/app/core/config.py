@@ -4,6 +4,7 @@ Supabase migration note: only this module and the store layer read config;
 nothing else in the codebase knows whether the backing store is in-memory
 or Supabase (Postgres + Storage).
 """
+
 from __future__ import annotations
 
 import os
@@ -25,6 +26,8 @@ def _load_dotenv() -> None:
         os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
         ".env",
     )
+    if not os.path.isfile(path):
+        path = os.path.join(os.path.dirname(os.path.dirname(path)), ".env")
     if not os.path.isfile(path):
         return
     with open(path, encoding="utf-8") as fh:
@@ -56,10 +59,20 @@ VAULT_COOKIE_SECURE = _env_bool("VAULT_COOKIE_SECURE", False)
 VAULT_SERVE_SPA = _env_bool("VAULT_SERVE_SPA", False)
 # VAULT_ADMIN_EMAILS: comma-separated emails automatically granted role="admin".
 ADMIN_EMAILS: frozenset[str] = frozenset(
-    e.strip().lower()
-    for e in os.environ.get("VAULT_ADMIN_EMAILS", "").split(",")
-    if e.strip()
+    e.strip().lower() for e in os.environ.get("VAULT_ADMIN_EMAILS", "").split(",") if e.strip()
 )
+
+# Local demonstration mail is captured by MailHog, not returned by the API.
+MAIL_BACKEND = os.environ.get("VAULT_MAIL_BACKEND", "smtp")
+MAIL_FROM = os.environ.get("VAULT_MAIL_FROM", "Privacy Vault <noreply@vault.local>")
+SMTP_HOST = os.environ.get("VAULT_SMTP_HOST", "127.0.0.1")
+SMTP_PORT = int(os.environ.get("VAULT_SMTP_PORT", "1025"))
+SMTP_STARTTLS = _env_bool("VAULT_SMTP_STARTTLS", False)
+SMTP_USERNAME = os.environ.get("VAULT_SMTP_USERNAME", "")
+SMTP_PASSWORD = os.environ.get("VAULT_SMTP_PASSWORD", "")
+HEAD_USERNAME = os.environ.get("VAULT_HEAD_USERNAME", "head")
+HEAD_PASSWORD_HASH = os.environ.get("VAULT_HEAD_PASSWORD_HASH", "")
+HEAD_PASSWORD = os.environ.get("VAULT_HEAD_PASSWORD", "")
 
 # --- JWT / auth ---
 # Dev-only default; ≥32 bytes for HMAC-SHA256 (PyJWT recommendation). Set
@@ -74,15 +87,15 @@ REFRESH_TTL = timedelta(days=7)
 
 # --- rate limits (ARCHITECTURE §9) ---
 RATE_LIMITS: dict[str, tuple[int, int]] = {
-    "register": (3, 60),        # 3/min per IP
-    "verify_otp": (5, 60),      # 5/min per IP
-    "login": (5, 60),           # 5/min per IP
-    "login_mfa": (5, 60),       # 5/min per IP
-    "upload": (20, 60),         # 20/min per user
-    "download": (30, 60),       # 30/min per user
-    "share_create": (10, 60),   # 10/min per user (handbook §15.5)
-    "share_access": (60, 60),   # 60/min per IP (public links, §15.5)
-    "default": (60, 60),        # 60/min per user
+    "register": (3, 60),  # 3/min per IP
+    "verify_otp": (5, 60),  # 5/min per IP
+    "login": (5, 60),  # 5/min per IP
+    "login_mfa": (5, 60),  # 5/min per IP
+    "upload": (20, 60),  # 20/min per user
+    "download": (30, 60),  # 30/min per user
+    "share_create": (10, 60),  # 10/min per user (handbook §15.5)
+    "share_access": (60, 60),  # 60/min per IP (public links, §15.5)
+    "default": (60, 60),  # 60/min per user
 }
 LOGIN_LOCKOUT_THRESHOLD = 10
 LOGIN_LOCKOUT_SECONDS = 15 * 60

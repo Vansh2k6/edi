@@ -18,19 +18,51 @@ ZERO_HASH = "0" * 64
 
 
 def entry_hash(prev: str, entry_without_hash: dict) -> str:
-    return hashlib.sha256(prev.encode("utf-8") + canonical_json_bytes(entry_without_hash)).hexdigest()
+    return hashlib.sha256(
+        prev.encode("utf-8") + canonical_json_bytes(entry_without_hash)
+    ).hexdigest()
 
 
-def verify_chain(entries: list[dict]) -> tuple[bool, int | None]:
+def _same_fields(left: object, right: object) -> bool:
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(
+            _same_fields(v, right[k]) for k, v in left.items()
+        )
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(
+            _same_fields(a, b) for a, b in zip(left, right, strict=True)
+        )
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    return left == right
+
+
+def verify_chain(
+    entries: list[dict], canonical_bodies: list[str] | None = None
+) -> tuple[bool, int | None]:
     """Return (ok, first_broken_index). ``None`` index means the chain is valid."""
     prev = ZERO_HASH
+    if canonical_bodies is not None and len(canonical_bodies) != len(entries):
+        return False, 0
     for index, entry in enumerate(entries):
         if entry.get("i") != index:
             return False, index
         if entry.get("prev") != prev:
             return False, index
         body = {k: v for k, v in entry.items() if k != "hash"}
-        if entry_hash(prev, body) != entry.get("hash"):
+        if canonical_bodies is None:
+            expected = entry_hash(prev, body)
+        else:
+            try:
+                canonical = canonical_bodies[index]
+                if not _same_fields(json.loads(canonical), body):
+                    return False, index
+                expected = hashlib.sha256(
+                    prev.encode("utf-8") + canonical.encode("utf-8")
+                ).hexdigest()
+            except (ValueError, TypeError):
+                return False, index
+        if expected != entry.get("hash"):
             return False, index
         prev = entry["hash"]
     return True, None
@@ -59,7 +91,9 @@ class Ledger:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="privacyfl.ledger", description="Verify a transfer ledger.")
+    parser = argparse.ArgumentParser(
+        prog="privacyfl.ledger", description="Verify a transfer ledger."
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     verify = sub.add_parser("verify", help="recompute the hash chain")
     verify.add_argument("path", help="ledger JSON file")
@@ -73,11 +107,13 @@ def main(argv: list[str] | None = None) -> int:
     if isinstance(data, dict):
         entries = data.get("entries", [])
         head = data.get("head")
+        canonical_bodies = data.get("canonical_bodies")
     else:
         entries = data
         head = None
+        canonical_bodies = None
 
-    ok, broken = verify_chain(entries)
+    ok, broken = verify_chain(entries, canonical_bodies)
     if not entries:
         print("FAIL: empty ledger")
         return 1
@@ -85,7 +121,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL: chain broken at entry {broken}")
         return 1
     if head is not None and head != entries[-1]["hash"]:
-        print(f"FAIL: head mismatch (stored {head[:12]}..., computed {entries[-1]['hash'][:12]}...)")
+        print(
+            f"FAIL: head mismatch (stored {head[:12]}..., computed {entries[-1]['hash'][:12]}...)"
+        )
         return 1
     print(f"OK: {len(entries)} entries, head {entries[-1]['hash']}")
     return 0
