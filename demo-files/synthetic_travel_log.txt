@@ -1,0 +1,4 @@
+SYNTHETIC SPECIMEN - NOT REAL DATA - DEMO ONLY
+Travel log (SYNTHETIC)
+2026-01-01 09:00 Specimen City (fictional)
+2026-01-01 10:00 Demo Town (fictional)

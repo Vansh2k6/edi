@@ -1,0 +1,6 @@
+SYNTHETIC SPECIMEN - NOT REAL DATA - DEMO ONLY
+Bank statement (SYNTHETIC)
+Account (fictional): 000000000001
+IFSC (fictional): ZZZZ0000001
+Balance example: 1,234.00
+All figures are invented for a demo.

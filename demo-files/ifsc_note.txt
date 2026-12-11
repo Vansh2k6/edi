@@ -1,0 +1,5 @@
+SYNTHETIC SPECIMEN - NOT REAL DATA - DEMO ONLY
+Transfer note (SYNTHETIC)
+IFSC example: ZZZZ0123456
+Amount example: 500.00
+Invented values only.

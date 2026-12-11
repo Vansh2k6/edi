@@ -1,0 +1,5 @@
+SYNTHETIC SPECIMEN - NOT REAL DATA - DEMO ONLY
+Medical report (SYNTHETIC)
+Patient: Specimen Person
+Finding (example): all values normal
+No real patient is described.

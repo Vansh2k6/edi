@@ -1,0 +1,4 @@
+SYNTHETIC SPECIMEN - NOT REAL DATA - DEMO ONLY
+chat export (SYNTHETIC)
+Specimen Person: hello from the demo
+Friend: this file is fake, upload me to the vault demo
