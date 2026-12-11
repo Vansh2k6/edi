@@ -68,3 +68,32 @@ class BlobStore(Protocol):
     def delete(self, object_key: str) -> bool: ...
 
     def exists(self, object_key: str) -> bool: ...
+
+
+class ShareStore(Protocol):
+    """Link shares (Phase 4): owner-scoped management + proof-checked access.
+
+    Security contract:
+    - `create(**fields)` adopts the client-minted `share_id` (the AAD binds
+      it, so the server must never re-key it); duplicates raise ValueError.
+    - Owner accessors require the token owner and return None when the share
+      belongs to someone else (404, never 403 — I7).
+    - `get_active` is the public accessor: it evaluates expiry AND revocation
+      in the same read (`revoked_at IS NULL AND expires_at > now`) and checks
+      the access proof constant-time. Invalid, expired, revoked and
+      proof-mismatched shares all read as None so the API can return one
+      indistinguishable 404 (SEC-08).
+    - `increment_access` fires only after a successful public download.
+    """
+
+    def create(self, **fields) -> dict: ...
+
+    def list_owned(self, owner_id: str) -> list[dict]: ...
+
+    def get_owned(self, share_id: str, owner_id: str) -> dict | None: ...
+
+    def revoke(self, share_id: str, owner_id: str, revoked_at: str) -> bool: ...
+
+    def get_active(self, share_id: str, proof_hex: str, now: str) -> dict | None: ...
+
+    def increment_access(self, share_id: str) -> None: ...

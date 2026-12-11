@@ -73,6 +73,8 @@ RATE_LIMITS: dict[str, tuple[int, int]] = {
     "login_mfa": (5, 60),       # 5/min per IP
     "upload": (20, 60),         # 20/min per user
     "download": (30, 60),       # 30/min per user
+    "share_create": (10, 60),   # 10/min per user (handbook §15.5)
+    "share_access": (60, 60),   # 60/min per IP (public links, §15.5)
     "default": (60, 60),        # 60/min per user
 }
 LOGIN_LOCKOUT_THRESHOLD = 10

@@ -10,6 +10,7 @@ bundle is constructed (i.e. at import time in supabase mode).
 """
 from __future__ import annotations
 
+import hmac
 import os
 import re
 import threading
@@ -18,6 +19,7 @@ from app.store.base import BlobStore, KeyStore, KVStore, UserStore
 from app.store.memory import MemoryBlobStore, MemoryKeyStore, MemoryKV, MemoryUserStore
 
 DATA_ID_RE = re.compile(r"^dat_[0-9a-f]{16}$")
+SHARE_ID_RE = re.compile(r"^shr_[0-9a-f]{16}$")
 
 
 class FileRegistry:
@@ -90,6 +92,109 @@ class FileRegistry:
             return self._files.pop(data_id, None) is not None
 
 
+class ShareRegistry:
+    """share + share_item records (memory implementation).
+
+    Security contract (Phase 4 / handbook §15):
+    - Client-minted `share_id` is adopted verbatim (the AAD binds it);
+      duplicates raise ValueError (mapped to 409 upstream).
+    - Owner accessors scope by owner_id (I7: 404, never 403).
+    - `get_active` checks revocation AND expiry in the same read and compares
+      the access proof constant-time; every failure reads as None so the API
+      can return one indistinguishable 404 (SEC-08).
+    """
+
+    def __init__(self) -> None:
+        self._shares: dict[str, dict] = {}
+        self._items: dict[str, dict[str, str]] = {}
+        self._lock = threading.Lock()
+
+    def create(self, **fields) -> dict:
+        share_id = fields.get("share_id")
+        if share_id is None:
+            import secrets
+
+            share_id = f"shr_{secrets.token_hex(8)}"
+        elif not SHARE_ID_RE.fullmatch(share_id):
+            raise ValueError(f"malformed share_id: {share_id!r}")
+        items = list(fields.get("items") or [])
+        if not items:
+            raise ValueError("share must include at least one item")
+        record = {
+            "share_id": share_id,
+            "owner_id": fields["owner_id"],
+            "share_key_hash": fields["share_key_hash"],
+            "permission_type": fields.get("permission_type", "read"),
+            "expires_at": fields["expires_at"],
+            "revoked_at": fields.get("revoked_at"),
+            "access_count": int(fields.get("access_count") or 0),
+            "created_at": fields.get("created_at") or _now(),
+        }
+        with self._lock:
+            if share_id in self._shares:
+                raise ValueError(f"duplicate share_id: {share_id}")
+            self._shares[share_id] = record
+            self._items[share_id] = {
+                it["data_id"]: it["rewrapped_dek_b64"] for it in items
+            }
+        return {**record, "item_count": len(items)}
+
+    def list_owned(self, owner_id: str) -> list[dict]:
+        with self._lock:
+            shares = [
+                {**s, "item_count": len(self._items.get(s["share_id"], {}))}
+                for s in self._shares.values()
+                if s["owner_id"] == owner_id
+            ]
+        shares.sort(key=lambda s: s["created_at"], reverse=True)
+        return shares
+
+    def get_owned(self, share_id: str, owner_id: str) -> dict | None:
+        with self._lock:
+            s = self._shares.get(share_id)
+            # 404 (not 403) for non-owned resources — invariant I7
+            if not s or s["owner_id"] != owner_id:
+                return None
+            items = [
+                {"data_id": d, "rewrapped_dek_b64": r}
+                for d, r in self._items.get(share_id, {}).items()
+            ]
+        return {**s, "items": items, "item_count": len(items)}
+
+    def revoke(self, share_id: str, owner_id: str, revoked_at: str) -> bool:
+        with self._lock:
+            s = self._shares.get(share_id)
+            if not s or s["owner_id"] != owner_id or s["revoked_at"] is not None:
+                return False
+            s["revoked_at"] = revoked_at
+            return True
+
+    def get_active(self, share_id: str, proof_hex: str, now: str) -> dict | None:
+        with self._lock:
+            s = self._shares.get(share_id)
+            if not s or s["revoked_at"] is not None or not (s["expires_at"] > now):
+                return None
+            if not proof_hex or not hmac.compare_digest(s["share_key_hash"], proof_hex):
+                return None
+            items = [
+                {"data_id": d, "rewrapped_dek_b64": r}
+                for d, r in self._items.get(share_id, {}).items()
+            ]
+        return {**s, "items": items}
+
+    def increment_access(self, share_id: str) -> None:
+        with self._lock:
+            s = self._shares.get(share_id)
+            if s:
+                s["access_count"] += 1
+
+
+def _now() -> str:
+    from datetime import UTC, datetime
+
+    return datetime.now(UTC).isoformat()
+
+
 # --- backend selection (after class definitions; read at import/reload) -----
 _DB_BACKEND = os.environ.get("VAULT_DB_BACKEND", "memory")
 
@@ -99,7 +204,7 @@ if _DB_BACKEND == "supabase":
     users: UserStore
     keys: KeyStore
     kv: KVStore
-    users, keys, kv, files = build_supabase_stores()  # type: ignore[assignment]
+    users, keys, kv, files, shares = build_supabase_stores()  # type: ignore[assignment]
     blobs: BlobStore = build_blob_store()
 else:
     kv: KVStore = MemoryKV()
@@ -107,3 +212,4 @@ else:
     keys: KeyStore = MemoryKeyStore()
     blobs: BlobStore = MemoryBlobStore()
     files = FileRegistry()
+    shares = ShareRegistry()

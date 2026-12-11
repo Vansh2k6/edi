@@ -257,3 +257,60 @@ class TestBlobStoreTransport:
         raw = b"\x9f" * 48
         b64 = base64.b64encode(raw).decode()
         assert base64.b64decode(b64) == raw
+
+
+class TestShares:
+    """SupabaseShareStore Parity: owner scoping, in-query expiry/revocation, proof."""
+
+    def _uid(self, bundle, email):
+        return bundle.users.create_user(email=email, name="S")["user_id"]
+
+    def test_share_lifecycle_and_proof_check(self, bundle):
+        owner = self._uid(bundle, "s1@example.com")
+        other = self._uid(bundle, "s2@example.com")
+        proof = "a" * 64
+
+        created = bundle.shares.create(
+            share_id="shr_0123456789abcdef",
+            owner_id=owner,
+            share_key_hash=proof,
+            permission_type="read",
+            expires_at="2099-01-01T00:00:00+00:00",
+            items=[{"data_id": "dat_0123456789abcdef", "rewrapped_dek_b64": "AAAA"}],
+            created_at="2026-12-01T00:00:00+00:00",
+        )
+        assert created["item_count"] == 1
+
+        # Duplicate share_id raises ValueError (409 upstream)
+        with pytest.raises(ValueError, match="duplicate"):
+            bundle.shares.create(
+                share_id="shr_0123456789abcdef",
+                owner_id=owner,
+                share_key_hash=proof,
+                permission_type="read",
+                expires_at="2099-01-01T00:00:00+00:00",
+                items=[{"data_id": "dat_0123456789abcdef", "rewrapped_dek_b64": "AAAA"}],
+            )
+
+        # Ownership scoping (I7)
+        assert len(bundle.shares.list_owned(owner)) == 1
+        assert bundle.shares.list_owned(other) == []
+        assert bundle.shares.get_owned("shr_0123456789abcdef", other) is None
+        owned = bundle.shares.get_owned("shr_0123456789abcdef", owner)
+        assert owned is not None and len(owned["items"]) == 1
+
+        # Public lookup checks proof + expiry + revocation
+        now = "2026-12-10T00:00:00+00:00"
+        assert bundle.shares.get_active("shr_0123456789abcdef", "", now) is None
+        assert bundle.shares.get_active("shr_0123456789abcdef", "b" * 64, now) is None
+        assert bundle.shares.get_active("shr_0123456789abcdef", proof, "2100-01-01T00:00:00+00:00") is None
+        active = bundle.shares.get_active("shr_0123456789abcdef", proof, now)
+        assert active is not None and active["item_count"] == 1
+
+        bundle.shares.increment_access("shr_0123456789abcdef")
+        assert bundle.shares.get_owned("shr_0123456789abcdef", owner)["access_count"] == 1
+
+        # Revocation stops public access immediately
+        assert bundle.shares.revoke("shr_0123456789abcdef", other, "2026-12-11T00:00:00+00:00") is False
+        assert bundle.shares.revoke("shr_0123456789abcdef", owner, "2026-12-11T00:00:00+00:00") is True
+        assert bundle.shares.get_active("shr_0123456789abcdef", proof, now) is None

@@ -17,7 +17,9 @@ in-memory mode did.
 """
 from __future__ import annotations
 
+import hmac
 import json
+import logging
 import re
 import secrets
 from datetime import UTC, datetime
@@ -25,6 +27,7 @@ from datetime import UTC, datetime
 from app.store.supabase.db import AsyncBridge
 
 DATA_ID_RE = re.compile(r"^dat_[0-9a-f]{16}$")
+SHARE_ID_RE = re.compile(r"^shr_[0-9a-f]{16}$")
 
 # Columns mirrored between records and rows (keeps dict<->row mapping in one place).
 _FILE_COLS = (
@@ -400,10 +403,156 @@ class SupabaseFileRegistry(_PgBase):
         return self._bridge.run_fn(lambda: self._delete(data_id))
 
 
+class SupabaseShareStore(_PgBase):
+    """share + share_item tables (Phase 4, handbook §15).
+
+    Contract parity with the memory `ShareRegistry`:
+    - Client-minted share_id adopted verbatim; duplicates -> ValueError.
+    - Owner accessors scope by owner_id (I7).
+    - `get_active` folds expiry + revocation into the SELECT and compares
+      the proof constant-time; every failure reads as None (SEC-08).
+    """
+
+    def __init__(self, bridge: AsyncBridge, run) -> None:
+        super().__init__(bridge)
+        self._run = run
+
+    async def _create(self, fields: dict) -> dict:
+        share_id = fields.get("share_id")
+        if share_id is None:
+            share_id = f"shr_{secrets.token_hex(8)}"
+        elif not SHARE_ID_RE.fullmatch(share_id):
+            raise ValueError(f"malformed share_id: {share_id!r}")
+        items = list(fields.get("items") or [])
+        if not items:
+            raise ValueError("share must include at least one item")
+        record = {
+            "share_id": share_id,
+            "owner_id": fields["owner_id"],
+            "share_key_hash": fields["share_key_hash"],
+            "permission_type": fields.get("permission_type", "read"),
+            "expires_at": fields["expires_at"],
+            "revoked_at": fields.get("revoked_at"),
+            "access_count": int(fields.get("access_count") or 0),
+            "created_at": fields.get("created_at") or _now_iso(),
+        }
+        try:
+            await self._run(
+                "INSERT INTO share (share_id, owner_id, share_key_hash, "  # noqa: S608
+                "permission_type, expires_at, revoked_at, access_count, created_at) "
+                "VALUES (:s, :o, :h, :p, :e, :r, :a, :c)",
+                {
+                    "s": share_id, "o": record["owner_id"],
+                    "h": record["share_key_hash"], "p": record["permission_type"],
+                    "e": record["expires_at"], "r": record["revoked_at"],
+                    "a": record["access_count"], "c": record["created_at"],
+                },
+            )
+            for it in items:
+                await self._run(
+                    "INSERT INTO share_item (share_id, data_id, rewrapped_dek_b64) "
+                    "VALUES (:s, :d, :r)",
+                    {"s": share_id, "d": it["data_id"], "r": it["rewrapped_dek_b64"]},
+                )
+        except Exception as e:  # noqa: BLE001 - mapped to 409/422 upstream
+            if "UNIQUE" in str(e) or "duplicate key" in str(e):
+                raise ValueError(f"duplicate share_id: {share_id}") from e
+            # No FK constraints in the dialect-safe DDL; drop a half-written
+            # share so a failed create leaves no orphan row.
+            try:
+                await self._run(
+                    "DELETE FROM share WHERE share_id = :s AND owner_id = :o",
+                    {"s": share_id, "o": record["owner_id"]},
+                )
+            except Exception:  # noqa: BLE001 - best-effort cleanup
+                logging.getLogger(__name__).warning(
+                    "Best-effort cleanup failed for share %s", share_id
+                )
+            raise
+        return {**record, "item_count": len(items)}
+
+    async def _items(self, share_id: str) -> list[dict]:
+        rows = await self._run(
+            "SELECT data_id, rewrapped_dek_b64 FROM share_item WHERE share_id = :s",
+            {"s": share_id},
+        )
+        return [dict(r._mapping) for r in rows]  # noqa: SLF001
+
+    async def _list_owned(self, owner_id: str) -> list[dict]:
+        rows = await self._run(
+            "SELECT s.*, COUNT(i.data_id) AS item_count FROM share s "
+            "LEFT JOIN share_item i ON i.share_id = s.share_id "
+            "WHERE s.owner_id = :o GROUP BY s.share_id ORDER BY s.created_at DESC",
+            {"o": owner_id},
+        )
+        return [dict(r._mapping) for r in rows]  # noqa: SLF001
+
+    async def _get_owned(self, share_id: str, owner_id: str) -> dict | None:
+        rows = await self._run(
+            "SELECT * FROM share WHERE share_id = :s AND owner_id = :o",
+            {"s": share_id, "o": owner_id},
+        )
+        if not rows:
+            return None
+        record = dict(rows[0]._mapping)  # noqa: SLF001 - owner-scoped
+        items = await self._items(share_id)
+        return {**record, "items": items, "item_count": len(items)}
+
+    async def _revoke(self, share_id: str, owner_id: str, revoked_at: str) -> bool:
+        rows = await self._run(
+            "UPDATE share SET revoked_at = :r WHERE share_id = :s AND owner_id = :o "
+            "AND revoked_at IS NULL RETURNING share_id",
+            {"r": revoked_at, "s": share_id, "o": owner_id},
+        )
+        return bool(rows)
+
+    async def _get_active(self, share_id: str, proof_hex: str, now: str) -> dict | None:
+        rows = await self._run(
+            "SELECT * FROM share WHERE share_id = :s "
+            "AND revoked_at IS NULL AND expires_at > :n",
+            {"s": share_id, "n": now},
+        )
+        if not rows:
+            return None
+        record = dict(rows[0]._mapping)  # noqa: SLF001
+        stored = record.get("share_key_hash") or ""
+        if not proof_hex or not hmac.compare_digest(stored, proof_hex):
+            return None
+        items = await self._items(share_id)
+        return {**record, "items": items, "item_count": len(items)}
+
+    async def _increment_access(self, share_id: str) -> None:
+        await self._run(
+            "UPDATE share SET access_count = access_count + 1 WHERE share_id = :s",
+            {"s": share_id},
+        )
+
+    # --- Protocol surface ---------------------------------------------------
+    def create(self, **fields) -> dict:
+        return self._bridge.run_fn(lambda: self._create(fields))
+
+    def list_owned(self, owner_id: str) -> list[dict]:
+        return self._bridge.run_fn(lambda: self._list_owned(owner_id))
+
+    def get_owned(self, share_id: str, owner_id: str) -> dict | None:
+        return self._bridge.run_fn(lambda: self._get_owned(share_id, owner_id))
+
+    def revoke(self, share_id: str, owner_id: str, revoked_at: str) -> bool:
+        return self._bridge.run_fn(lambda: self._revoke(share_id, owner_id, revoked_at))
+
+    def get_active(self, share_id: str, proof_hex: str, now: str) -> dict | None:
+        return self._bridge.run_fn(lambda: self._get_active(share_id, proof_hex, now))
+
+    def increment_access(self, share_id: str) -> None:
+        self._bridge.run_fn(lambda: self._increment_access(share_id))
+
+
 __all__ = [
     "DATA_ID_RE",
+    "SHARE_ID_RE",
     "SupabaseFileRegistry",
     "SupabaseKeyStore",
     "SupabaseKVStore",
+    "SupabaseShareStore",
     "SupabaseUserStore",
 ]

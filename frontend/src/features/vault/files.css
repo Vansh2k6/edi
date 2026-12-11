@@ -101,6 +101,12 @@
   border-bottom: none;
 }
 
+.files-table th:last-child,
+.files-table td:last-child {
+  width: 176px;
+  overflow: visible;
+}
+
 .files-name {
   font-weight: 600;
   color: var(--color-ink);

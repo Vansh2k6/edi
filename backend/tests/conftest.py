@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 def fresh_app(monkeypatch):
     """Reload the full app chain with pristine in-memory stores.
 
-    Order matters: container → deps → routers (auth, vault) → v1 → main,
+    Order matters: container → deps → routers (auth, vault, shares) → v1 → main,
     so every module rebinds to the fresh store instances. Every router
     module that imports `container` at module scope MUST be reloaded, or it
     silently keeps stale stores from the previous test. The rate limiter is
@@ -23,6 +23,7 @@ def fresh_app(monkeypatch):
     import app.api.deps as deps
     import app.api.v1 as v1
     import app.api.v1.auth as auth
+    import app.api.v1.shares as shares
     import app.api.v1.vault as vault
     import app.main as main
     import app.store.container as container
@@ -32,6 +33,7 @@ def fresh_app(monkeypatch):
     importlib.reload(deps)
     importlib.reload(auth)
     importlib.reload(vault)
+    importlib.reload(shares)
     importlib.reload(v1)
     importlib.reload(main)
     limiter.reset()

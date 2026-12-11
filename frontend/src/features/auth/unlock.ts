@@ -12,6 +12,7 @@ import {
   clearAuth,
 } from './api';
 import { refreshSession } from './session';
+import { clearInMemoryShareUrls } from '../sharing/api';
 import { setAccessToken } from '../vault/upload-pipeline';
 import {
   isUnlocked,
@@ -54,6 +55,7 @@ export async function unlockVault(passphrase: string): Promise<void> {
 export function lockVault(): void {
   lockKeys();
   clearAuth();
+  clearInMemoryShareUrls();
   setAccessToken(null);
   refreshSession();
 }

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { clearAuth, getAuth, getMe, logout as apiLogout, type MeResponse } from './api';
 import { isUnlocked } from '../../crypto/vault-keys';
+import { clearInMemoryShareUrls } from '../sharing/api';
 
 export interface LiveSession {
   /** Null until /auth/me answers — the shell renders a signed-out shell. */
@@ -60,6 +61,7 @@ export function useLiveSession(): LiveSession & { signOut: () => Promise<void> }
   const signOut = useCallback(async () => {
     await apiLogout();
     clearAuth();
+    clearInMemoryShareUrls();
     setState({ me: null, unlocked: isUnlocked(), loading: false });
   }, []);
 

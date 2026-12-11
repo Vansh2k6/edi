@@ -14,6 +14,7 @@ import {
 } from './upload-pipeline';
 import { isUnlocked } from '../../crypto/vault-keys';
 import { syncPipelineToken } from '../auth/unlock';
+import { CreateShareModal } from '../sharing/CreateShareModal';
 import './files.css';
 
 type WireFile = {
@@ -23,6 +24,7 @@ type WireFile = {
   risk_score: number;
   status: string;
   uploaded_at: string;
+  wrapped_dek_b64: string;
   filename: string; // decrypted client-side, or '(locked)'
 };
 
@@ -38,6 +40,7 @@ export default function FilesPage() {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | PiiCategory>('all');
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [shareFileId, setShareFileId] = useState<string | null>(null);
 
   const unlocked = isUnlocked();
 
@@ -159,13 +162,27 @@ export default function FilesPage() {
                   </td>
                   <td>{new Date(f.uploaded_at).toLocaleDateString()}</td>
                   <td>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      disabled={!unlocked}
-                      onClick={() => void handleDownload(f.data_id)}
-                    >
-                      Download
-                    </button>
+                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        disabled={!unlocked}
+                        onClick={() => void handleDownload(f.data_id)}
+                      >
+                        Download
+                      </button>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        disabled={!unlocked || f.status !== 'active' || !f.wrapped_dek_b64}
+                        title={
+                          unlocked
+                            ? 'Create an encrypted share link'
+                            : 'Unlock the vault to share files'
+                        }
+                        onClick={() => setShareFileId(f.data_id)}
+                      >
+                        Share
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -181,6 +198,23 @@ export default function FilesPage() {
             setUploadOpen(false);
             void refresh();
           }}
+        />
+      )}
+
+      {shareFileId && (
+        <CreateShareModal
+          files={files
+            .filter((f) => f.status === 'active' && Boolean(f.wrapped_dek_b64))
+            .map((f) => ({
+              data_id: f.data_id,
+              filename: f.filename,
+              wrapped_dek_b64: f.wrapped_dek_b64,
+              category: f.category,
+              size_bytes: f.size_bytes,
+            }))}
+          initialSelectedIds={[shareFileId]}
+          onClose={() => setShareFileId(null)}
+          onCreated={() => setShareFileId(null)}
         />
       )}
     </div>

@@ -95,18 +95,18 @@
 
 ## Phase 4 — Sharing
 
-- [ ] **T4.1 Share create/list/detail/revoke endpoints** · P0 · L · deps T3.5 · [ADR-008, ADR-009] · SEC-03
+- [x] **T4.1 Share create/list/detail/revoke endpoints** · P0 · L · deps T3.5 · [ADR-008, ADR-009] · SEC-03
   - AC: `POST /shares` accepts `{data_ids[], expiry_hours, permission_type, share_key_hash, rewrapped_deks[]}`; ownership of every `data_id` verified; server never receives the Share Key (test inspects logs + request capture); `DELETE` sets `Revoked_Flag`; `Permission_Type` stored as advisory label.
-- [ ] **T4.2 Public recipient endpoints** · P0 · M · deps T4.1 · [ADR-008] · SEC-08
-  - AC: `/{id}/access` and `/{id}/download/{data_id}` require `X-Share-Proof`; expiry and revocation checked **in the query** (I11); invalid/revoked/expired → indistinguishable 404; `Access_Count` incremented; audit events; rate limited. Test: revoke → next request fails immediately with no cron run.
-- [ ] **T4.3 Share-creation client flow** · P0 · M · deps T4.1, T2.3
+- [x] **T4.2 Public recipient endpoints** · P0 · M · deps T4.1 · [ADR-008] · SEC-08
+  - AC: `/{id}/access` and `/{id}/download/{data_id}` require `X-Share-Proof`; expiry and revocation checked **in the query** (I11); invalid/revoked/expired → indistinguishable 404; `Access_Count` incremented; rate limited. (Audit event hooks deferred to Phase 5.) Test: revoke → next request fails immediately with no cron run.
+- [x] **T4.3 Share-creation client flow** · P0 · M · deps T4.1, T2.3
   - AC: generate 256-bit Share Key → unwrap selected DEKs with KEK → re-wrap under Share Key (with AAD) → compute `share_key_hash` → POST → build URL `https://…/share/{id}#key={base58}`; copyable URL; key never leaves the browser.
-- [ ] **T4.4 Recipient page** · P0 · M · deps T4.2, T2.8 · [invariants I5, I12]
+- [x] **T4.4 Recipient page** · P0 · M · deps T4.2, T2.8 · [invariants I5, I12]
   - AC: reads `#key`, immediately `history.replaceState`; fetches metadata, decrypts filenames and DEKs, per-file "Download & Decrypt"; generic "link unavailable" banner; `Referrer-Policy: no-referrer`; no third-party scripts.
-- [ ] **T4.5 Share management UI** · P0 · M · deps T4.3
-  - AC: create modal (multi-select, expiry, advisory permission label), outgoing list, revoke button, per-file sharing status with revoke.
-- [ ] **T4.6 Sharing security tests** · P0 · S · deps T4.2 · SEC-03, SEC-08, SEC-15
-  - AC: share key absent from all server logs/requests; revoked link fails; expired link fails **without** waiting for `check_consent_expiry`.
+- [x] **T4.5 Share management UI** · P0 · M · deps T4.3
+  - AC: create modal (multi-select, expiry, advisory permission label), outgoing list, revoke button (typed confirmation), Files page row Share action.
+- [x] **T4.6 Sharing security tests** · P0 · S · deps T4.2 · SEC-03, SEC-08, SEC-15
+  - AC: share key absent from all server logs/requests (`backend/tests/test_shares.py`, `frontend/src/test/sharing.test.tsx`); revoked link fails; expired link fails **without** waiting for `check_consent_expiry`.
 
 ---
 

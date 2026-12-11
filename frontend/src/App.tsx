@@ -5,10 +5,22 @@ import Login from './features/auth/Login';
 import Signup from './features/auth/Signup';
 import { useLiveSession } from './features/auth/session';
 import DashboardPage from './features/dashboard/DashboardPage';
-import LivePage from './features/fl/LivePage';
-import NodePage from './features/fl/NodePage';
+import RecipientSharePage from './features/sharing/RecipientSharePage';
+import SharingPage from './features/sharing/SharingPage';
 import FilesPage from './features/vault/FilesPage';
 import AppShell from './shell/AppShell';
+
+// FL routes are lazy so the FL chunk (incl. the ledger UI, charts and the QR
+// library) never inflates the main bundle past the 5% budget (12.1).
+// /fl/live and /fl/node graph must stay free of WebCrypto user modules.
+const LivePage = lazy(() => import('./features/fl/public/LivePage'));
+const NodePage = lazy(() => import('./features/fl/node/NodePage'));
+const AdminConsole = lazy(() => import('./features/fl/admin/AdminConsole'));
+const FlLabPage = lazy(() => import('./features/fl/admin/LabPage'));
+
+function flFallback() {
+  return <p className="page-sub">Loading…</p>;
+}
 
 function Placeholder({ title }: { title: string }) {
   return <h1 style={{ fontSize: 'var(--text-2xl)' }}>{title}</h1>;
@@ -48,7 +60,8 @@ export default function App() {
         />
         <Route path="/vault" element={<DashboardPage />} />
         <Route path="/vault/files" element={<FilesPage />} />
-        <Route path="/sharing" element={<Placeholder title="Sharing — Phase 4" />} />
+        <Route path="/sharing" element={<SharingPage />} />
+        <Route path="/share/:shareId" element={<RecipientSharePage />} />
         <Route path="/consent" element={<Placeholder title="Consent — Phase 8" />} />
         <Route path="/risk" element={<Placeholder title="Risk — Phase 6" />} />
         <Route path="/audit" element={<Placeholder title="Audit — Phase 5" />} />
@@ -56,11 +69,40 @@ export default function App() {
         <Route path="/settings" element={<Placeholder title="Settings" />} />
         <Route path="/admin" element={<Placeholder title="Admin Overview" />} />
         <Route path="/admin/users" element={<Placeholder title="Admin Users" />} />
-        <Route path="/admin/fl" element={<Placeholder title="Federated Learning" />} />
+        <Route
+          path="/admin/fl"
+          element={
+            <Suspense fallback={flFallback()}>
+              <AdminConsole />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/admin/fl/lab"
+          element={
+            <Suspense fallback={flFallback()}>
+              <FlLabPage />
+            </Suspense>
+          }
+        />
         <Route path="/admin/audit" element={<Placeholder title="Admin Audit" />} />
         {/* Public FL screens render bare (AppShell skips chrome and auth gate). */}
-        <Route path="/fl/live" element={<LivePage />} />
-        <Route path="/fl/node" element={<NodePage />} />
+        <Route
+          path="/fl/live"
+          element={
+            <Suspense fallback={flFallback()}>
+              <LivePage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/fl/node"
+          element={
+            <Suspense fallback={flFallback()}>
+              <NodePage />
+            </Suspense>
+          }
+        />
         {BENCH_ENABLED && KdfBench && (
           <Route
             path="/dev/kdf-bench"

@@ -78,6 +78,24 @@ _DDL: tuple[str, ...] = (
         content_type    TEXT
     )""",
     "CREATE INDEX IF NOT EXISTS ix_vault_file_owner ON vault_file (owner_id)",
+    # --- link shares (Phase 4; revocation/expiry checked in-query, SEC-08) --
+    """CREATE TABLE IF NOT EXISTS share (
+        share_id        TEXT PRIMARY KEY,
+        owner_id        TEXT NOT NULL,
+        share_key_hash  TEXT NOT NULL,
+        permission_type TEXT NOT NULL,
+        expires_at      TEXT NOT NULL,
+        revoked_at      TEXT,
+        access_count    INTEGER NOT NULL DEFAULT 0,
+        created_at      TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS ix_share_owner ON share (owner_id)",
+    """CREATE TABLE IF NOT EXISTS share_item (
+        share_id          TEXT NOT NULL,
+        data_id           TEXT NOT NULL,
+        rewrapped_dek_b64 TEXT NOT NULL,
+        PRIMARY KEY (share_id, data_id)
+    )""",
 )
 
 

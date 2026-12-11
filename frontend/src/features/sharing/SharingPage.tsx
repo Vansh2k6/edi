@@ -1,0 +1,361 @@
+/** Sharing management page (/sharing — Phase 4, DESIGN §11, handbook §15.8).
+ *
+ *  Shows outgoing shares, item details, expiry/access counts, status chips,
+ *  in-memory link copying (with honest note when cleared from memory),
+ *  and immediate revocation behind a typed confirmation dialog.
+ */
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { StatusChip } from '../../components/StatusChip';
+import { isUnlocked } from '../../crypto/vault-keys';
+import { syncPipelineToken } from '../auth/unlock';
+import { listFilesDecrypted } from '../vault/upload-pipeline';
+import { CreateShareModal } from './CreateShareModal';
+import {
+  getInMemoryShareUrl,
+  getShareDetail,
+  listShares,
+  revokeShare,
+  type ShareDetail,
+  type ShareSummary,
+  type ShareableFile,
+} from './api';
+import '../vault/files.css';
+import './sharing.css';
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function SharingPage() {
+  const [shares, setShares] = useState<ShareSummary[]>([]);
+  const [files, setFiles] = useState<ShareableFile[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, ShareDetail>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<ShareSummary | null>(null);
+
+  const unlocked = isUnlocked();
+
+  const fileNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const f of files) m.set(f.data_id, f.filename);
+    return m;
+  }, [files]);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      syncPipelineToken();
+      const [shareList, fileRows] = await Promise.all([
+        listShares(),
+        listFilesDecrypted({ limit: '100' }).catch(() => []),
+      ]);
+      setShares(shareList);
+      setFiles(
+        fileRows
+          .filter((r) => String(r.status) === 'active' && typeof r.wrapped_dek_b64 === 'string')
+          .map((r) => ({
+            data_id: r.data_id,
+            filename: r.filename,
+            wrapped_dek_b64: r.wrapped_dek_b64 as string,
+            category: typeof r.category === 'string' ? r.category : undefined,
+            size_bytes: typeof r.size_bytes === 'number' ? r.size_bytes : undefined,
+          })),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load shares');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  async function toggleDetail(shareId: string) {
+    if (expanded[shareId]) {
+      setExpanded((prev) => {
+        const next = { ...prev };
+        delete next[shareId];
+        return next;
+      });
+      return;
+    }
+    try {
+      const detail = await getShareDetail(shareId);
+      setExpanded((prev) => ({ ...prev, [shareId]: detail }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load share details');
+    }
+  }
+
+  async function handleCopy(shareId: string) {
+    const url = getInMemoryShareUrl(shareId);
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(shareId);
+      window.setTimeout(() => setCopiedId((cur) => (cur === shareId ? null : cur)), 2000);
+    } catch {
+      setCopiedId(null);
+    }
+  }
+
+  return (
+    <div className="sharing-page">
+      <header className="sharing-head">
+        <div>
+          <h1 className="page-title">Sharing</h1>
+          <p className="page-sub">
+            {unlocked
+              ? 'Item-level share links. The Share Key lives only in the URL fragment and never reaches the server.'
+              : 'Vault locked. Unlock on login to create new links; you can still inspect and revoke existing shares.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!unlocked || files.length === 0}
+          title={
+            !unlocked
+              ? 'Unlock the vault to create a share link'
+              : files.length === 0
+                ? 'Upload an encrypted file first'
+                : 'Create a new share link'
+          }
+          onClick={() => setCreateOpen(true)}
+        >
+          Create share link
+        </button>
+      </header>
+
+      {error && (
+        <div className="files-error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="files-empty">Loading…</div>
+      ) : shares.length === 0 ? (
+        <div className="files-empty">
+          <p className="files-empty-title">No share links yet</p>
+          <p className="page-sub">
+            Share specific encrypted files via expiring, revocable links. Only someone with the link
+            fragment can decrypt them.
+          </p>
+        </div>
+      ) : (
+        <div className="card sharing-card">
+          <table className="sharing-table">
+            <thead>
+              <tr>
+                <th>Share</th>
+                <th>Items</th>
+                <th>Permission</th>
+                <th>Accesses</th>
+                <th>Expires</th>
+                <th>Status</th>
+                <th aria-label="actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {shares.map((s) => {
+                const memUrl = getInMemoryShareUrl(s.share_id);
+                const detail = expanded[s.share_id];
+                return (
+                  <Fragment key={s.share_id}>
+                    <tr>
+                      <td>
+                        <div className="mono">{s.share_id}</div>
+                        <div className="sharing-subnote">Created {formatDateTime(s.created_at)}</div>
+                      </td>
+                      <td className="tnum">
+                        {s.item_count} {s.item_count === 1 ? 'file' : 'files'}
+                      </td>
+                      <td>
+                        <span>{s.permission_type}</span>
+                        <div className="sharing-subnote">advisory</div>
+                      </td>
+                      <td className="tnum">{s.access_count}</td>
+                      <td className="tnum">{formatDateTime(s.expires_at)}</td>
+                      <td>
+                        <StatusChip status={s.status} />
+                      </td>
+                      <td>
+                        <div className="sharing-row-actions">
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => void toggleDetail(s.share_id)}
+                          >
+                            {detail ? 'Hide' : 'Details'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={!memUrl || s.status !== 'active'}
+                            title={
+                              memUrl
+                                ? 'Copy link from this session memory'
+                                : 'Key is not in memory — links cannot be reconstructed after reload'
+                            }
+                            onClick={() => void handleCopy(s.share_id)}
+                          >
+                            {copiedId === s.share_id ? 'Copied' : 'Copy link'}
+                          </button>
+                          {s.status === 'active' && (
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => setRevokeTarget(s)}
+                            >
+                              Revoke
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                    {detail && (
+                      <tr className="sharing-detail-row">
+                        <td colSpan={7}>
+                          <div className="sharing-subnote">
+                            Included items ({detail.items.length})
+                            {!memUrl &&
+                              ' · Share link cannot be reconstructed because the Share Key is only held in memory at creation.'}
+                          </div>
+                          <div className="sharing-detail-list">
+                            {detail.items.map((it) => (
+                              <span key={it.data_id} className="sharing-detail-pill">
+                                <span>{fileNameById.get(it.data_id) ?? '(locked)'}</span>
+                                <span className="mono">{it.data_id}</span>
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {createOpen && (
+        <CreateShareModal
+          files={files}
+          onClose={() => setCreateOpen(false)}
+          onCreated={() => {
+            setCreateOpen(false);
+            void refresh();
+          }}
+        />
+      )}
+
+      {revokeTarget && (
+        <RevokeConfirmModal
+          share={revokeTarget}
+          onClose={() => setRevokeTarget(null)}
+          onRevoked={() => {
+            setRevokeTarget(null);
+            void refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function RevokeConfirmModal({
+  share,
+  onClose,
+  onRevoked,
+}: {
+  share: ShareSummary;
+  onClose: () => void;
+  onRevoked: () => void;
+}) {
+  const [confirmText, setConfirmText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const confirmed = confirmText.trim().toUpperCase() === 'REVOKE';
+
+  async function handleRevoke() {
+    if (!confirmed) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await revokeShare(share.share_id);
+      onRevoked();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Revoke failed');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      className="modal-scrim"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Revoke share link"
+      onClick={onClose}
+    >
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h2 className="modal-title">Revoke share link</h2>
+        <p className="page-sub">
+          Share <span className="mono">{share.share_id}</span> will stop working immediately.
+        </p>
+
+        <div className="share-warning-box">
+          Revoking blocks all future recipient access right away. Any copies a recipient already
+          downloaded and decrypted cannot be recalled.
+        </div>
+
+        <label className="field">
+          <span className="field-label">Type REVOKE to confirm</span>
+          <input
+            type="text"
+            value={confirmText}
+            placeholder="REVOKE"
+            onChange={(e) => setConfirmText(e.target.value)}
+          />
+        </label>
+
+        {err && (
+          <div className="files-error" role="alert">
+            {err}
+          </div>
+        )}
+
+        <div className="modal-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={!confirmed || busy}
+            onClick={() => void handleRevoke()}
+          >
+            {busy ? 'Revoking…' : 'Revoke link'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default SharingPage;
