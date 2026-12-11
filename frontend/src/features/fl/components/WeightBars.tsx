@@ -1,4 +1,4 @@
-import type { WeightsIn } from '../admin/adminState';
+import type { WeightsIn } from '../head/headState';
 import { seriesFor } from './TopologyView';
 import { fmtNum } from './format';
 

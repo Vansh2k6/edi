@@ -107,7 +107,7 @@ export interface ArtifactInfo {
   ledgerHead: string | null;
 }
 
-export type AdminEvent =
+export type HeadEvent =
   | { type: 'weights_out'; data: WeightsOut }
   | { type: 'weights_in'; data: WeightsIn }
   | { type: 'masked_in'; data: MaskedIn }
@@ -122,7 +122,7 @@ export type AdminEvent =
   | { type: 'metrics'; data: { round: number; global: GlobalMetrics; baselines: Baselines | null; perNode: Record<string, GlobalMetrics>; ceilingWeights: number[] | null } }
   | { type: 'node_timeout' | 'round_skipped' | 'violation'; data: { round: number; nodeId: string; code: string; bytes: number } };
 
-export interface AdminState {
+export interface HeadState {
   status: 'idle' | 'lobby' | 'running' | 'done' | 'aborted';
   config: Record<string, unknown> | null;
   /** Latest global model (6 numbers: w[5] + b). */
@@ -145,7 +145,7 @@ export interface AdminState {
   wireFrames: { t: string; type: string; raw: string; violation: boolean }[];
 }
 
-export const initialAdminState: AdminState = {
+export const initialHeadState: HeadState = {
   status: 'idle',
   config: null,
   globalModel: null,
@@ -189,7 +189,7 @@ function checks(v: unknown): Checks {
 }
 
 /** Map one project_admin frame to a typed admin event. Unknown → null. */
-export function parseAdminEvent(frame: unknown): AdminEvent | null {
+export function parseHeadEvent(frame: unknown): HeadEvent | null {
   if (!frame || typeof frame !== 'object') return null;
   const f = frame as Record<string, unknown>;
   const type = str(f.type);
@@ -378,7 +378,7 @@ export function parseAdminEvent(frame: unknown): AdminEvent | null {
   }
 }
 
-export function adminReducer(state: AdminState, event: AdminEvent): AdminState {
+export function headReducer(state: HeadState, event: HeadEvent): HeadState {
   switch (event.type) {
     case 'session_created':
       return { ...state, status: 'lobby', config: event.data.config };
@@ -563,21 +563,21 @@ export function adminReducer(state: AdminState, event: AdminEvent): AdminState {
 
 /* ---------------- selectors ---------------- */
 
-export function selectGlobal(state: AdminState): { w: number[]; b: number; modelSha256: string; round: number } | null {
+export function selectGlobal(state: HeadState): { w: number[]; b: number; modelSha256: string; round: number } | null {
   return state.globalModel;
 }
 
-export function selectLatestInPerNode(state: AdminState): Record<string, WeightsIn> {
+export function selectLatestInPerNode(state: HeadState): Record<string, WeightsIn> {
   const out: Record<string, WeightsIn> = {};
   for (const entry of state.weightsIn) out[entry.nodeId] = entry;
   return out;
 }
 
-export function selectFedSeries(state: AdminState): { round: number; mae: number }[] {
+export function selectFedSeries(state: HeadState): { round: number; mae: number }[] {
   return state.fedSeries.map((s) => ({ round: s.round, mae: s.metrics.mae }));
 }
 
-export function selectLocalMeanSeries(state: AdminState): { round: number; mae: number }[] {
+export function selectLocalMeanSeries(state: HeadState): { round: number; mae: number }[] {
   // Baselines carry a single final mean; per-round local-only is not on the
   // wire, so the curve shows the final mean as a reference line only.
   if (!state.baselines) return [];
@@ -585,11 +585,11 @@ export function selectLocalMeanSeries(state: AdminState): { round: number; mae: 
   return [{ round: 1, mae: state.baselines.localMean }, { round: Math.max(1, maxRound), mae: state.baselines.localMean }];
 }
 
-export function selectNodeCards(state: AdminState): NodeInfo[] {
+export function selectNodeCards(state: HeadState): NodeInfo[] {
   return Object.values(state.nodes).sort((a, b) => a.profile.localeCompare(b.profile));
 }
 
-export function selectViolations(state: AdminState): Violation[] {
+export function selectViolations(state: HeadState): Violation[] {
   return state.violations;
 }
 

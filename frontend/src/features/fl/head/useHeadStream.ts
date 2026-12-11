@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { adminReducer, initialAdminState, parseAdminEvent, type AdminState } from './adminState';
+import { headReducer, initialHeadState, parseHeadEvent, type HeadState } from './headState';
 
 /** WS origins for the three channels (FL_ARCHITECTURE 10.1, 14). */
 export function wsUrl(channel: 'admin' | 'node' | 'public'): string {
@@ -8,8 +8,8 @@ export function wsUrl(channel: 'admin' | 'node' | 'public'): string {
   return `${proto}//${window.location.host}/api/v1/fl/ws/${channel}`;
 }
 
-export interface AdminStream {
-  state: AdminState;
+export interface HeadStream {
+  state: HeadState;
   connected: boolean;
   error: string | null;
   startSession: (config?: Record<string, unknown>) => Promise<string | null>;
@@ -29,8 +29,8 @@ export interface AdminStream {
  * uses `since` (last seq seen). Tokens stay in module memory via the auth
  * client; nothing is persisted (I4).
  */
-export function useAdminStream(getToken: () => string | null): AdminStream {
-  const [state, setState] = useState<AdminState>(initialAdminState);
+export function useHeadStream(getToken: () => string | null): HeadStream {
+  const [state, setState] = useState<HeadState>(initialHeadState);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -46,8 +46,8 @@ export function useAdminStream(getToken: () => string | null): AdminStream {
       const seq = (frame as Record<string, unknown>).seq;
       if (typeof seq === 'number') sinceRef.current = Math.max(sinceRef.current, seq);
     }
-    const event = parseAdminEvent(frame);
-    if (event) setState((prev) => adminReducer(prev, event));
+    const event = parseHeadEvent(frame);
+    if (event) setState((prev) => headReducer(prev, event));
   }, []);
 
   const connect = useCallback(
@@ -204,7 +204,7 @@ export function useAdminStream(getToken: () => string | null): AdminStream {
     (sid: string) => {
       setSessionId(sid);
       sinceRef.current = 0;
-      setState(initialAdminState);
+      setState(initialHeadState);
       connect(sid);
     },
     [connect],

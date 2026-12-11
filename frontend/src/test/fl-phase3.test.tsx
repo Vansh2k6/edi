@@ -7,16 +7,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  adminReducer,
-  initialAdminState,
-  parseAdminEvent,
+  headReducer,
+  initialHeadState,
+  parseHeadEvent,
   recomputeFedAvg,
   fedAvgMatches,
   selectFedSeries,
   selectGlobal,
   selectLatestInPerNode,
   selectNodeCards,
-} from '../features/fl/admin/adminState';
+} from '../features/fl/head/headState';
 import { NodeCards } from '../features/fl/components/NodeCards';
 import { ReceiptList } from '../features/fl/components/ReceiptList';
 import { TransferLedger, verifyChain, type LedgerEntry } from '../features/fl/components/TransferLedger';
@@ -25,7 +25,7 @@ import { sha256HexPure, sha256OfString, canonicalJsonBytes } from '../features/f
 import { initialNodeState, nodeReducer, receiptFromEvent, receiptText } from '../features/fl/node/nodeState';
 import { initialPublicState, parsePublicFrame, publicReducer } from '../features/fl/public/publicState';
 import { readAndScrubFragment } from '../features/fl/public/usePublicStream';
-import { AdminTabs } from '../features/fl/admin/AdminConsole';
+import { HeadTabs } from '../features/fl/head/HeadConsole';
 import { LiveView } from '../features/fl/public/LivePage';
 import { NodeView } from '../features/fl/node/NodePage';
 
@@ -40,10 +40,10 @@ afterEach(() => {
 const CHECKS = { schema: true, round: true, replay: true, bounds: true };
 
 function applyAll(frames: unknown[]) {
-  let state = initialAdminState;
+  let state = initialHeadState;
   for (const f of frames) {
-    const ev = parseAdminEvent(f);
-    if (ev) state = adminReducer(state, ev);
+    const ev = parseHeadEvent(f);
+    if (ev) state = headReducer(state, ev);
   }
   return state;
 }
@@ -97,7 +97,7 @@ const SESSION = [
   },
 ];
 
-describe('adminState selectors', () => {
+describe('headState selectors', () => {
   it('tracks nodes, latest-per-node, fed series and global model', () => {
     const state = applyAll(SESSION);
     expect(state.status).toBe('lobby');
@@ -117,9 +117,9 @@ describe('adminState selectors', () => {
   });
 
   it('rejects unknown event types', () => {
-    expect(parseAdminEvent({ type: 'mystery', data: {} })).toBeNull();
-    expect(parseAdminEvent(null)).toBeNull();
-    expect(parseAdminEvent('x')).toBeNull();
+    expect(parseHeadEvent({ type: 'mystery', data: {} })).toBeNull();
+    expect(parseHeadEvent(null)).toBeNull();
+    expect(parseHeadEvent('x')).toBeNull();
   });
 });
 
@@ -345,7 +345,7 @@ describe('admin tab switching at 390 and 1280 px', () => {
     const [tab, setTab] = useState<'Network' | 'Ledger' | 'Accuracy' | 'Wire'>('Network');
     return (
       <div>
-        <AdminTabs tab={tab} onTab={setTab} />
+        <HeadTabs tab={tab} onTab={setTab} />
         <div data-testid="active-panel">{tab}</div>
       </div>
     );
@@ -398,11 +398,10 @@ describe('reduced motion + no browser storage', () => {
 
   it('FL source uses no browser storage (I4)', () => {
     const files = [
-      'features/fl/admin/adminState.ts',
-      'features/fl/admin/useAdminStream.ts',
-      'features/fl/admin/AdminConsole.tsx',
-      'features/fl/admin/LabPage.tsx',
-      'features/fl/admin/JoinQrPanel.tsx',
+      'features/fl/head/headState.ts',
+      'features/fl/head/useHeadStream.ts',
+      'features/fl/head/HeadConsole.tsx',
+      'features/fl/head/JoinQrPanel.tsx',
       'features/fl/node/nodeState.ts',
       'features/fl/node/useNodeStream.ts',
       'features/fl/node/NodePage.tsx',
@@ -458,9 +457,8 @@ describe('copy audit (banned phrases, 1.4)', () => {
 
   it('no FL user-facing source contains a banned phrase', () => {
     const files = [
-      'features/fl/admin/AdminConsole.tsx',
-      'features/fl/admin/LabPage.tsx',
-      'features/fl/admin/JoinQrPanel.tsx',
+      'features/fl/head/HeadConsole.tsx',
+      'features/fl/head/JoinQrPanel.tsx',
       'features/fl/node/NodePage.tsx',
       'features/fl/node/nodeState.ts',
       'features/fl/public/LivePage.tsx',
@@ -488,8 +486,7 @@ describe('copy audit (banned phrases, 1.4)', () => {
 
   it('every FL page carries the permanent banner text in source', () => {
     for (const rel of [
-      'features/fl/admin/AdminConsole.tsx',
-      'features/fl/admin/LabPage.tsx',
+      'features/fl/head/HeadConsole.tsx',
       'features/fl/node/NodePage.tsx',
       'features/fl/public/LivePage.tsx',
     ]) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { WeightsIn, WeightsOut } from '../admin/adminState';
+import type { WeightsIn, WeightsOut } from '../head/headState';
 import { fmtNum } from './format';
 
 const SERIES_VARS = ['--series-1', '--series-2', '--series-3', '--series-4'] as const;

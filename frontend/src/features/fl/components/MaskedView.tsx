@@ -2,7 +2,7 @@
  * weights do not exist in this mode. FedAvg recomputation from masked sums
  * is shown when an aggregated event carries the secagg check. */
 
-import type { MaskedIn, Aggregated } from '../admin/adminState';
+import type { MaskedIn, Aggregated } from '../head/headState';
 
 export function MaskedView({
   maskedIn,

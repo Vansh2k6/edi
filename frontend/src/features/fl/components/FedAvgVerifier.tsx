@@ -5,7 +5,7 @@ import {
   recomputeFedAvg,
   type Aggregated,
   type WeightsIn,
-} from '../admin/adminState';
+} from '../head/headState';
 import { fmtNum } from './format';
 
 export function FedAvgVerifier({ weightsIn, aggregated }: { weightsIn: WeightsIn[]; aggregated: Aggregated[] }) {

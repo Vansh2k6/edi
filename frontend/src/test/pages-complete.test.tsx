@@ -1,9 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import AdminAuditPage from '../features/admin/AdminAuditPage';
-import AdminOverviewPage from '../features/admin/AdminOverviewPage';
-import AdminUsersPage from '../features/admin/AdminUsersPage';
 import AlertsPage from '../features/audit/AlertsPage';
 import AuditPage from '../features/audit/AuditPage';
 import { clearAuth, setAuth } from '../features/auth/api';
@@ -40,7 +37,7 @@ const SAMPLE_ALERT = {
   created_at: new Date().toISOString(),
 };
 
-describe('Audit, Alerts, Settings, FileDetail, and Admin pages', () => {
+describe('Audit, Alerts, Settings and FileDetail pages', () => {
   it('AuditPage renders hash-chained entries and proof expansion', async () => {
     setAuth({ userId: 'usr_1', accessToken: 'tok' });
     vi.stubGlobal(
@@ -143,94 +140,6 @@ describe('Audit, Alerts, Settings, FileDetail, and Admin pages', () => {
     fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Ada Updated' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
     await waitFor(() => expect(screen.getByText('Profile saved.')).toBeInTheDocument());
-  });
-
-  it('Admin pages render stats, users, and audit integrity', async () => {
-    setAuth({ userId: 'usr_admin', accessToken: 'tok_admin' });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string | URL) => {
-        const u = String(url);
-        if (u.endsWith('/admin/stats')) {
-          return new Response(
-            JSON.stringify({
-              status: 'success',
-              data: {
-                total_users: 2,
-                total_files: 3,
-                total_size_bytes: 2048,
-                active_shares: 1,
-                open_alerts: 1,
-                audit_chain_valid: true,
-                audit_records: 5,
-              },
-            }),
-            { status: 200 },
-          );
-        }
-        if (u.includes('/admin/users')) {
-          return new Response(
-            JSON.stringify({
-              status: 'success',
-              data: {
-                users: [
-                  {
-                    user_id: 'usr_1',
-                    email: 'ada@example.com',
-                    name: 'Ada',
-                    role: 'user',
-                    identity_status: 'verified',
-                    mfa_status: 'active',
-                    file_count: 3,
-                    created_at: new Date().toISOString(),
-                  },
-                ],
-                total: 1,
-              },
-            }),
-            { status: 200 },
-          );
-        }
-        if (u.includes('/admin/audit/integrity')) {
-          return new Response(
-            JSON.stringify({
-              status: 'success',
-              data: {
-                chain_valid: true,
-                checked: 5,
-                broken_at: null,
-                last_verified: new Date().toISOString(),
-              },
-            }),
-            { status: 200 },
-          );
-        }
-        if (u.includes('/admin/audit/trail')) {
-          return new Response(
-            JSON.stringify({ status: 'success', data: { entries: [SAMPLE_ENTRY], total: 1 } }),
-            { status: 200 },
-          );
-        }
-        if (u.includes('/admin/alerts')) {
-          return new Response(
-            JSON.stringify({ status: 'success', data: { alerts: [SAMPLE_ALERT], total: 1 } }),
-            { status: 200 },
-          );
-        }
-        throw new Error(`Unexpected fetch ${u}`);
-      }),
-    );
-
-    render(
-      <MemoryRouter>
-        <AdminOverviewPage />
-        <AdminUsersPage />
-        <AdminAuditPage />
-      </MemoryRouter>,
-    );
-    await waitFor(() => expect(screen.getByText('Admin Overview')).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByText('ada@example.com')).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByText('Valid (5 checked)')).toBeInTheDocument());
   });
 
   it('FileDetailPage renders metadata and risk card', async () => {

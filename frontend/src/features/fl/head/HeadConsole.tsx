@@ -27,8 +27,8 @@ import {
   selectNodeCards,
   selectViolations,
   type WeightsIn,
-} from './adminState';
-import { useAdminStream } from './useAdminStream';
+} from './headState';
+import { useHeadStream } from './useHeadStream';
 import { JoinQrPanel } from './JoinQrPanel';
 import '../fl.css';
 
@@ -46,7 +46,7 @@ const FEATURES = [
   'has_long_expiry_share',
 ] as const;
 
-export default function AdminConsole() {
+export default function HeadConsole() {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -85,17 +85,17 @@ export default function AdminConsole() {
     return (
       <main className="fl-shell">
         <p className="fl-banner">{FL_BANNER}</p>
-        <h1 className="fl-title">Federated learning — admin console</h1>
+        <h1 className="fl-title">Head console</h1>
         <p role="alert">Admin access only. Sign in with an admin account to open this screen.</p>
       </main>
     );
   }
-  return <AdminConsoleInner ownerId={me?.user_id ?? ''} />;
+  return <HeadConsoleInner ownerId={me?.user_id ?? ''} />;
 }
 
-export function AdminTabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
+export function HeadTabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
   return (
-    <nav className="fl-tabs" aria-label="Admin console sections">
+    <nav className="fl-tabs" aria-label="Head console sections">
       {TABS.map((t) => (
         <button
           key={t}
@@ -111,8 +111,8 @@ export function AdminTabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void })
   );
 }
 
-function AdminConsoleInner({ ownerId }: { ownerId: string }) {
-  const stream = useAdminStream(() => getAuth().accessToken);
+function HeadConsoleInner({ ownerId }: { ownerId: string }) {
+  const stream = useHeadStream(() => getAuth().accessToken);
   const { state, connected, error, sessionId, joinCode, audienceToken } = stream;
   const toasts = useToasts();
   const [tab, setTab] = useState<Tab>('Network');
@@ -214,6 +214,7 @@ function AdminConsoleInner({ ownerId }: { ownerId: string }) {
   const nodesForTopology = nodeCards.map((n) => ({ nodeId: n.nodeId, profile: n.profile }));
   const lastAggRound = state.aggregated.length ? state.aggregated[state.aggregated.length - 1]!.round : null;
 
+  const [mode, setMode] = useState<'rounds' | 'live'>('rounds');
   const onCreate = async () => {
     await stream.startSession({ rounds: 15, min_nodes: 2, quorum: 'strict', seed: 42 });
   };
@@ -241,8 +242,9 @@ function AdminConsoleInner({ ownerId }: { ownerId: string }) {
   const networkPanel = (
     <>
       <section aria-label="Controls" className="fl-panel">
-        <h3>Session controls</h3>
-        <p className="fl-muted mono">
+        <details className="fl-session-strip" open={state.status === 'idle' || state.status === 'lobby'}>
+          <summary>Session</summary>
+          <p className="fl-muted mono">
           session: {sessionId ?? '—'} · owner {ownerId.slice(0, 12)} · status {state.status} ·{' '}
           {connected ? 'stream connected' : 'stream disconnected'}
         </p>
@@ -251,6 +253,20 @@ function AdminConsoleInner({ ownerId }: { ownerId: string }) {
             {error}
           </p>
         )}
+        <div className="fl-field" style={{ maxWidth: 260 }}>
+          <span className="field-label">Session mode</span>
+          <select
+            className="fl-input"
+            value={mode}
+            onChange={(e) => setMode(e.target.value as 'rounds' | 'live')}
+            aria-label="Session mode"
+          >
+            <option value="rounds">Rounds</option>
+            <option value="live" disabled>
+              Live (after Phase C)
+            </option>
+          </select>
+        </div>
         <div className="fl-actions">
           <button type="button" className="fl-touch" onClick={() => void onCreate()}>
             Create session
@@ -285,6 +301,7 @@ function AdminConsoleInner({ ownerId }: { ownerId: string }) {
             ● simulated misbehaving node armed: {Object.keys(rogued).join(', ')}
           </p>
         )}
+        </details>
       </section>
 
       <section aria-label="Topology" className="fl-panel">
@@ -435,7 +452,7 @@ function AdminConsoleInner({ ownerId }: { ownerId: string }) {
   return (
     <main className="fl-shell">
       {banner}
-      <h1 className="fl-title">Federated learning — admin console</h1>
+      <h1 className="fl-title">Head console</h1>
       <p className="fl-muted">
         Head PC only. This screen shows weights in and out, with pop-ups and a ledger. Child nodes see receipts only;
         the audience sees round summaries only.
@@ -450,7 +467,7 @@ function AdminConsoleInner({ ownerId }: { ownerId: string }) {
       />
       <ToastDetailDrawer item={toasts.open} onClose={() => toasts.setOpen(null)} />
 
-      <AdminTabs tab={tab} onTab={setTab} />
+      <HeadTabs tab={tab} onTab={setTab} />
 
       <div className="fl-layout">
         <div className="fl-col" data-col="left">

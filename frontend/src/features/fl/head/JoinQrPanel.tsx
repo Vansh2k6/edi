@@ -54,7 +54,7 @@ export function JoinQrPanel({
     <section aria-label="Join and audience links">
       <p className="fl-muted">
         Secrets live only in the URL fragment (after #). They are scrubbed from the address bar on load and sent in
-        the first WebSocket message. QR codes are shown only here, on the admin console.
+        the first WebSocket message. QR codes are shown only here, on the head console.
       </p>
       <div className="fl-grid-2">
         <div>

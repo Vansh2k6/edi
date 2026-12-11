@@ -10,12 +10,7 @@ const PRIMARY = [
   { to: '/settings', label: 'Settings', glyph: '⚙' },
 ];
 
-const ADMIN = [
-  { to: '/admin', label: 'Overview', glyph: '▦' },
-  { to: '/admin/users', label: 'Users', glyph: '◉' },
-  { to: '/admin/fl', label: 'Federated Learning', glyph: '⁂' },
-  { to: '/admin/audit', label: 'Admin Audit', glyph: '⛓' },
-];
+const ADMIN = [{ to: '/fl/head', label: 'Head', glyph: '⁂' }];
 
 export function Sidebar({ isAdmin }: { isAdmin: boolean }) {
   return (
@@ -61,7 +56,7 @@ const MOBILE = [
  *  wide viewports and hides the side rail on narrow ones. */
 export function MobileTabBar({ isAdmin }: { isAdmin: boolean }) {
   const items = isAdmin
-    ? [...MOBILE.slice(0, 4), { to: '/admin/fl', label: 'FL Lab', glyph: '⁂' }]
+    ? [...MOBILE.slice(0, 4), { to: '/fl/head', label: 'Head', glyph: '⁂' }]
     : MOBILE;
   return (
     <nav className="tabbar" aria-label="Primary">

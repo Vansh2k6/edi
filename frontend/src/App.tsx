@@ -1,9 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 
-import AdminAuditPage from './features/admin/AdminAuditPage';
-import AdminOverviewPage from './features/admin/AdminOverviewPage';
-import AdminUsersPage from './features/admin/AdminUsersPage';
 import AlertsPage from './features/audit/AlertsPage';
 import AuditPage from './features/audit/AuditPage';
 import Login from './features/auth/Login';
@@ -24,8 +21,7 @@ import AppShell from './shell/AppShell';
 // /fl/live and /fl/node graph must stay free of WebCrypto user modules.
 const LivePage = lazy(() => import('./features/fl/public/LivePage'));
 const NodePage = lazy(() => import('./features/fl/node/NodePage'));
-const AdminConsole = lazy(() => import('./features/fl/admin/AdminConsole'));
-const FlLabPage = lazy(() => import('./features/fl/admin/LabPage'));
+const HeadConsole = lazy(() => import('./features/fl/head/HeadConsole'));
 
 function flFallback() {
   return <p className="page-sub">Loading…</p>;
@@ -79,25 +75,19 @@ export default function App() {
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/alerts" element={<AlertsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/admin" element={<AdminOverviewPage />} />
-        <Route path="/admin/users" element={<AdminUsersPage />} />
+        <Route path="/admin" element={<Placeholder title="Not Found" />} />
+        <Route path="/admin/users" element={<Placeholder title="Not Found" />} />
+        <Route path="/admin/audit" element={<Placeholder title="Not Found" />} />
+        <Route path="/admin/fl" element={<Navigate to="/fl/head" replace />} />
+        <Route path="/admin/fl/lab" element={<Navigate to="/fl/head" replace />} />
         <Route
-          path="/admin/fl"
+          path="/fl/head"
           element={
             <Suspense fallback={flFallback()}>
-              <AdminConsole />
+              <HeadConsole />
             </Suspense>
           }
         />
-        <Route
-          path="/admin/fl/lab"
-          element={
-            <Suspense fallback={flFallback()}>
-              <FlLabPage />
-            </Suspense>
-          }
-        />
-        <Route path="/admin/audit" element={<AdminAuditPage />} />
         {/* Public FL screens render bare (AppShell skips chrome and auth gate). */}
         <Route
           path="/fl/live"

@@ -1,4 +1,4 @@
-import type { Aggregated } from '../admin/adminState';
+import type { Aggregated } from '../head/headState';
 import { fmtNum } from './format';
 
 const NAMES = ['category', 'shares', 'age', 'mismatch', 'expiry', 'intercept'];

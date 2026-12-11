@@ -1,4 +1,4 @@
-import type { NodeInfo } from '../admin/adminState';
+import type { NodeInfo } from '../head/headState';
 import { seriesFor } from './TopologyView';
 import { fmtNum } from './format';
 

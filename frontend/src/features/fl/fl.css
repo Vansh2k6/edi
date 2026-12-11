@@ -1,4 +1,4 @@
-/* FL screens (admin console, node receipts, audience). Tokens only — no
+/* FL screens (head console, node receipts, audience). Tokens only — no
    hard-coded colours except through the design tokens. Hand-rolled SVG. */
 
 .fl-shell,
@@ -104,6 +104,15 @@
 .fl-panel h4 {
   font-size: var(--text-md);
   margin: var(--space-4) 0 var(--space-2);
+}
+
+.fl-session-strip summary {
+  cursor: pointer;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
 }
 
 /* Two columns at >= 900 px; tabs below 900 px (second column stacks). */

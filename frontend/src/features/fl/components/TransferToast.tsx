@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { Aggregated, WeightsIn, WeightsOut } from '../admin/adminState';
+import type { Aggregated, WeightsIn, WeightsOut } from '../head/headState';
 import { allChecksPass, fmtChecks, fmtNum, shortHash } from './format';
 
 export type ToastKind = 'in' | 'out' | 'aggregate';

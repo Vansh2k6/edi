@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { wsUrl } from '../admin/useAdminStream';
+import { wsUrl } from '../head/useHeadStream';
 import { modelHash, sha256HexPure } from '../engine/sha256';
 import { splitProfile } from '../engine/generator';
 import { PROFILES } from '../engine/profiles';

@@ -77,7 +77,10 @@ describe('AppShell (live session)', () => {
     stubMe(true, 'admin');
     setAuth({ userId: 'usr_1', accessToken: 'tok' });
     renderShell('/vault');
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Overview' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Head' })).toBeInTheDocument());
+    expect(screen.queryByRole('link', { name: 'Overview' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Admin Audit' })).not.toBeInTheDocument();
   });
 
   it('signed-in users on /login stay in the shell (RequireSignedOut bounces at the route level)', async () => {

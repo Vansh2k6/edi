@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { parsePublicFrame, publicReducer, initialPublicState, type PublicState } from './publicState';
-import { wsUrl } from '../admin/useAdminStream';
+import { wsUrl } from '../head/useHeadStream';
 
 /**
  * Read the audience token from the URL fragment and scrub it immediately
