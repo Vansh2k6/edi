@@ -9,6 +9,14 @@ TOTP_ATTEMPTS_KEY = "totp_attempts:{user_id}"
 TOTP_LAST_COUNTER_KEY = "totp_last_counter:{user_id}"
 LOGIN_FAIL_KEY = "login_fail:{email}"
 LOCKOUT_KEY = "lockout:{email}"
+# FL simulation (Phase 2): join codes, audience tokens, session snapshots,
+# artifacts and transfer ledgers. Values are JSON strings (KV is
+# string-valued); the join/audience values are the owning session id.
+FL_JOIN_KEY = "fl_join:{code}"
+FL_VIEW_KEY = "fl_view:{token}"
+FL_SESSION_KEY = "fl_session:{id}"
+FL_ARTIFACT_KEY = "fl_artifact:{id}"
+FL_LEDGER_KEY = "fl_ledger:{id}"
 
 
 def otp_key(email: str) -> str:
@@ -45,3 +53,23 @@ def login_fail_key(email: str) -> str:
 
 def lockout_key(email: str) -> str:
     return LOCKOUT_KEY.format(email=email.lower())
+
+
+def fl_join_key(code: str) -> str:
+    return FL_JOIN_KEY.format(code=code)
+
+
+def fl_view_key(token: str) -> str:
+    return FL_VIEW_KEY.format(token=token)
+
+
+def fl_session_key(session_id: str) -> str:
+    return FL_SESSION_KEY.format(id=session_id)
+
+
+def fl_artifact_key(session_id: str) -> str:
+    return FL_ARTIFACT_KEY.format(id=session_id)
+
+
+def fl_ledger_key(session_id: str) -> str:
+    return FL_LEDGER_KEY.format(id=session_id)
