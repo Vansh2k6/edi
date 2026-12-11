@@ -30,6 +30,12 @@ _ADMIN_FIELDS: dict[str, tuple[str, ...]] = {
         "round", "node_id", "w", "b", "n", "metrics", "bytes", "frame_sha256",
         "delta_norm", "checks", "ledger_i", "raw",
     ),
+    # Phase 5 secagg: masked vectors only, never plain per-node weights.
+    "masked_in": (
+        "round", "node_id", "masked", "n", "metrics", "bytes", "frame_sha256",
+        "ledger_i",
+    ),
+    "round_dropped_secagg": ("round", "reason", "missing"),
     "aggregated": ("round", "w", "b", "contributors", "model_sha256", "fedavg_check"),
     "metrics": ("round", "global", "baselines", "per_node", "ceiling_weights"),
     "node_timeout": ("round", "node_id", "code", "bytes"),
@@ -47,6 +53,9 @@ _NODE_FIELDS: dict[str, tuple[str, ...]] = {
     "round_end": ("round", "model_sha256", "global_mae", "global_r2"),
     "session_end": ("status", "artifact_content_sha256"),
     "error": ("code", "message"),
+    # Phase 5 secagg key exchange + drop notice (no weight values).
+    "secagg_key_list": ("keys", "node_ids"),
+    "round_dropped_secagg": ("round", "reason"),
 }
 
 _PUBLIC_FIELDS: dict[str, tuple[str, ...]] = {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import warnings
 from typing import Any, Literal
 
@@ -133,11 +134,71 @@ class Pong(_Message):
     type: Literal["pong"] = "pong"
 
 
+# SecAgg frames carry 6 masked integers < 2**48 (14 decimal digits each),
+# so a masked update is ~150 bytes: still far under the 2048-byte cap.
+_MASKED_MAX = (1 << 48) - 1
+# X25519 public keys are 32 bytes, base64url without padding: 43 chars.
+_PUBKEY_RE = r"^[A-Za-z0-9_-]{1,64}$"
+
+
+class SecaggKey(_Message):
+    """N->C: advertise this session's X25519 public key (Phase 5)."""
+
+    type: Literal["secagg_key"] = "secagg_key"
+    pubkey: str = Field(pattern=_PUBKEY_RE, max_length=64)
+
+
+class SecaggKeyList(_Message):
+    """C->N: every peer's public key in agreed order (Phase 5)."""
+
+    type: Literal["secagg_key_list"] = "secagg_key_list"
+    keys: list[str] = Field(min_length=1, max_length=8)
+    node_ids: list[str] = Field(min_length=1, max_length=8)
+
+    @field_validator("keys", "node_ids")
+    @classmethod
+    def _same_len(cls, value: list[str]) -> list[str]:
+        for item in value:
+            if len(item) > 64:
+                raise ValueError("secagg key list item too long")
+        return value
+
+
+class MaskedUpdate(_Message):
+    """N->C: masked n*w (fixed point) + n in the clear (architecture 15)."""
+
+    type: Literal["masked_update"] = "masked_update"
+    round: int = Field(ge=1, strict=True)
+    masked: list[int] = Field(min_length=6, max_length=6)
+    n: int = Field(ge=1, le=100000, strict=True)
+    metrics: UpdateMetrics
+
+    @field_validator("masked")
+    @classmethod
+    def _check_masked(cls, value: list[int]) -> list[int]:
+        for x in value:
+            if x < 0 or x > _MASKED_MAX:
+                raise ValueError("masked value out of range (0..2**48)")
+        return value
+
+
+class RoundDroppedSecagg(_Message):
+    """C->N: a round was dropped because a masked update was missing."""
+
+    type: Literal["round_dropped_secagg"] = "round_dropped_secagg"
+    round: int = Field(ge=1, strict=True)
+    reason: str = Field(max_length=120)
+
+
 _MESSAGE_CLASSES = (
     Hello,
     Welcome,
     RoundStart,
     Update,
+    MaskedUpdate,
+    SecaggKey,
+    SecaggKeyList,
+    RoundDroppedSecagg,
     Receipt,
     RoundEnd,
     SessionEnd,
@@ -197,6 +258,38 @@ def decode(raw: bytes | str) -> _Message:
         raise FrameError(f"invalid {msg_type} frame: {_first_error(exc)}") from exc
 
 
+def check_update(
+    update: Update,
+    *,
+    current_round: int,
+    w_global: list[float] | tuple[float, ...],
+    b_global: float,
+    delta_max_w: float,
+    delta_max_b: float,
+    seen: bool,
+) -> tuple[bool, dict[str, bool], str | None, float]:
+    """Round/replay/bounds checks for an already schema-valid update (7.2).
+
+    ``seen`` is True when this (connection, round) already produced an
+    accepted update. Returns (accepted, checks, error_code, delta_norm).
+    The first failing check in schema/round/replay/bounds order sets the code.
+    """
+    checks = {
+        "schema": True,
+        "round": update.round == current_round,
+        "replay": not seen,
+    }
+    delta_norm = math.sqrt(sum((float(a) - float(g)) ** 2 for a, g in zip(update.w, w_global)))
+    checks["bounds"] = delta_norm <= delta_max_w and abs(update.b - b_global) <= delta_max_b
+    if not checks["round"]:
+        return False, checks, "STALE_ROUND", delta_norm
+    if not checks["replay"]:
+        return False, checks, "DUPLICATE_UPDATE", delta_norm
+    if not checks["bounds"]:
+        return False, checks, "UPDATE_OUT_OF_BOUNDS", delta_norm
+    return True, checks, None, delta_norm
+
+
 def _first_error(exc: ValidationError) -> str:
     errors = exc.errors()
     if not errors:
@@ -211,16 +304,21 @@ __all__ = [
     "ErrorMessage",
     "FrameError",
     "Hello",
+    "MaskedUpdate",
     "Ping",
     "Pong",
     "Receipt",
     "ReceiptChecks",
+    "RoundDroppedSecagg",
     "RoundEnd",
     "RoundStart",
+    "SecaggKey",
+    "SecaggKeyList",
     "SessionEnd",
     "Update",
     "UpdateMetrics",
     "Welcome",
+    "check_update",
     "decode",
     "encode",
 ]
