@@ -15,6 +15,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -63,13 +64,38 @@ class Coordinator:
     _secagg_keys: dict[str, str] = field(default_factory=dict)  # node_id -> pubkey b64url
     _secagg_key_event: asyncio.Event = field(default_factory=asyncio.Event)
     _secagg_ready: bool = False
+    _live_events: int = 0
+    _live_pending: asyncio.Queue | None = None
+    _event_times: dict[str, list[float]] = field(default_factory=dict)
+    _last_round_at: float = 0.0
+    _test: Any = None
+    _baselines: dict[str, Any] | None = None
+    _ceiling_weights: list[float] = field(default_factory=list)
+    _final_profiles: list[str] = field(default_factory=list)
 
     # -- lifecycle ----------------------------------------------------------
 
     async def start(self) -> None:
         if self._task is not None and not self._task.done():
             return
-        self._task = asyncio.create_task(self._run())
+        if self.session.config.get("mode") == "live":
+            self._live_pending = asyncio.Queue()
+            self._task = asyncio.create_task(self._run_live())
+        else:
+            self._task = asyncio.create_task(self._run())
+
+    async def request_round(self, trigger: str = "manual") -> bool:
+        if self.session.config.get("mode") != "live" or self._live_pending is None:
+            return False
+        await self._live_pending.put((trigger, None))
+        return True
+
+    async def stop(self) -> None:
+        if self.session.config.get("mode") == "live":
+            self._abort.set()
+            await self._finish_live()
+        else:
+            await self.abort()
 
     async def abort(self, *, audit: bool = True) -> None:
         self._abort.set()
@@ -234,6 +260,9 @@ class Coordinator:
                 continue
             if ftype == "masked_update":
                 await self._handle_masked_update(conn, frame, raw)
+                continue
+            if ftype == "data_event":
+                await self._handle_data_event(conn, frame)
                 continue
             if ftype == "update":
                 await self._handle_update(conn, frame, raw)
@@ -534,6 +563,265 @@ class Coordinator:
                 ),
             )
         self._anchor("fl.round.dropped_secagg", round=rnd, missing=",".join(missing))
+
+    # -- live mode (FL v1.2) ------------------------------------------------
+
+    async def _handle_data_event(self, conn: NodeConn, frame: Any) -> None:
+        if self.session.config.get("mode") != "live":
+            return
+        now = time.monotonic()
+        times = [t for t in self._event_times.get(conn.node_id, []) if now - t < 60.0]
+        times.append(now)
+        self._event_times[conn.node_id] = times
+        if len(times) > 6:
+            await self.hub.publish(
+                Event("rate_limited", {"node_id": conn.node_id, "code": "RATE_LIMITED"})
+            )
+            try:
+                if conn.transport:
+                    await conn.transport.send(
+                        {"type": "error", "code": "RATE_LIMITED", "message": "too many data events"}
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("fl rate-limit send failed: %s", type(exc).__name__)
+            return
+        self._live_events += 1
+        await self.hub.publish(
+            Event(
+                "data_event",
+                {
+                    "node_id": conn.node_id,
+                    "profile": conn.profile,
+                    "kind": str(frame.kind),
+                    "t": _now_iso(),
+                },
+            )
+        )
+        if self._live_pending is not None:
+            await self._live_pending.put(("data_event", conn.node_id))
+
+    async def _run_live(self) -> None:
+        cfg = self.session.config
+        seed = int(cfg["seed"])
+        max_rounds = int(cfg["max_rounds"])
+        timeout = float(cfg["round_timeout_s"])
+        min_nodes = int(cfg["min_nodes"])
+        quorum = str(cfg["quorum"])
+        async with self._lock:
+            self.session.status = "running"
+            self.session.save()
+        await self.hub.publish(
+            Event(
+                "session_started",
+                {
+                    "config": dict(cfg),
+                    "status": "running",
+                    "rounds_total": max_rounds,
+                    "node_count": len(self.nodes),
+                },
+            )
+        )
+        self._anchor("fl.session.started")
+        profiles = list(self.profiles_order)
+        self._final_profiles = profiles
+        partitions: dict[str, Any] = {}
+        for name in profiles:
+            train, _val = split_profile(PROFILES[name], seed)
+            partitions[name] = train
+        test = build_test(profiles, seed)
+        self._test = test
+        local_mean, per_node = local_only(
+            partitions,
+            test,
+            rounds=max_rounds,
+            epochs=int(cfg["local_epochs"]),
+            lr=float(cfg["lr"]),
+            batch=int(cfg["batch"]),
+            session_seed=seed,
+        )
+        _cent_model, central_mae = centralised_sgd(
+            partitions,
+            test,
+            rounds=max_rounds,
+            epochs=int(cfg["local_epochs"]),
+            lr=float(cfg["lr"]),
+            batch=int(cfg["batch"]),
+            session_seed=seed,
+        )
+        ceiling_model, ceiling_mae = closed_form_ceiling(partitions, test)
+        self._ceiling_weights = [float(v) for v in ceiling_model.w] + [float(ceiling_model.b)]
+        # FL-D41: synthetic base rows only; labelled in every metrics event.
+        self._baselines = {
+            "local_mean": round(float(local_mean), 6),
+            "per_node": {k: round(float(v), 6) for k, v in per_node.items()},
+            "centralised": round(float(central_mae), 6),
+            "ceiling": round(float(ceiling_mae), 6),
+            "note": "excludes live vault rows",
+        }
+        self._baselines_sent = True
+        if self._live_pending is None:
+            return
+        while not self._abort.is_set() and self.current_round < max_rounds:
+            trigger, node_id = await self._live_pending.get()
+            if trigger == "data_event":
+                await self._coalesce_live()
+            if self._abort.is_set():
+                break
+            await self._wait_min_interval()
+            if self._abort.is_set():
+                break
+            rnd = self.current_round + 1
+            current = self._connected_nodes()
+            if len(current) < min_nodes:
+                waited = 0.0
+                while len(current) < min_nodes and waited < 60.0 and not self._abort.is_set():
+                    await asyncio.sleep(0.25)
+                    waited += 0.25
+                    current = self._connected_nodes()
+                if len(current) < min_nodes:
+                    await self.abort(audit=False)
+                    return
+            await self._run_one_live_round(rnd, current, trigger, node_id, timeout, quorum)
+            self._last_round_at = time.monotonic()
+            if self.current_round >= max_rounds:
+                await self._finish_live()
+                return
+
+    async def _coalesce_live(self) -> None:
+        debounce = float(self.session.config.get("event_debounce_s", 3))
+        deadline = time.monotonic() + debounce
+        if self._live_pending is None:
+            return
+        if self._live_pending is None:
+            return
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            try:
+                await asyncio.wait_for(self._live_pending.get(), timeout=left)
+            except TimeoutError:
+                return
+
+    async def _wait_min_interval(self) -> None:
+        interval = float(self.session.config.get("min_round_interval_s", 5))
+        if self._last_round_at <= 0:
+            return
+        left = interval - (time.monotonic() - self._last_round_at)
+        if left > 0:
+            await asyncio.sleep(left)
+
+    async def _run_one_live_round(
+        self,
+        rnd: int,
+        current: list[NodeConn],
+        trigger: str,
+        node_id: str | None,
+        timeout: float,
+        quorum: str,
+    ) -> None:
+        self.current_round = rnd
+        await self.hub.publish(
+            Event("round_trigger", {"round": rnd, "trigger": trigger, "node_id": node_id})
+        )
+        await self._send_round_start(rnd, current)
+        accepted = await self._collect_round(rnd, current, timeout)
+        if self._abort.is_set():
+            return
+        missing = [c for c in current if c.profile not in {a["profile"] for a in accepted}]
+        if self._secagg_on:
+            if missing or len(accepted) != len(current):
+                await self._drop_round_secagg(rnd, current, accepted)
+                self._consecutive_skips += 1
+                if self._consecutive_skips >= 2:
+                    await self._abort_live()
+                return
+            self._consecutive_skips = 0
+            await self._aggregate_round_secagg(
+                rnd, accepted, self._test, self._baselines, self._ceiling_weights
+            )
+            return
+        if quorum == "strict" and missing:
+            for conn in missing:
+                await self.hub.publish(
+                    Event(
+                        "node_timeout",
+                        {"round": rnd, "node_id": conn.node_id, "code": "TIMEOUT", "bytes": 0},
+                    )
+                )
+                await self.hub.publish(
+                    Event(
+                        "round_skipped",
+                        {"round": rnd, "node_id": conn.node_id, "code": "SKIP", "bytes": 0},
+                    )
+                )
+            self._consecutive_skips += 1
+            if self._consecutive_skips >= 2:
+                await self._abort_live()
+            return
+        if quorum == "lenient" and len(accepted) < int(self.session.config["min_nodes"]):
+            return
+        if not accepted:
+            return
+        self._consecutive_skips = 0
+        await self._aggregate_round(
+            rnd, accepted, self._test, self._baselines, self._ceiling_weights
+        )
+
+    async def _abort_live(self) -> None:
+        await self.hub.publish(
+            Event("session_aborted", {"status": "aborted", "ledger_head": self.ledger.head})
+        )
+        async with self._lock:
+            self.session.status = "aborted"
+            self.session.save()
+        await self._session_end_nodes("aborted")
+        self._save_ledger()
+        self._anchor("fl.session.done", status="aborted")
+        self._abort.set()
+
+    async def _finish_live(self) -> None:
+        if self.session.status in ("done", "aborted"):
+            return
+        test = self._test
+        if test is None:
+            self._final_profiles = list(self.profiles_order)
+            if self._final_profiles:
+                test = build_test(self._final_profiles, int(self.session.config["seed"]))
+        final_metrics = (
+            {"mae": 0.0, "r2": 0.0, "acc": 0.0} if test is None else self._final_metrics(test)
+        )
+        vault_nodes = sorted({c.node_id for c in self.nodes.values() if c.client_kind == "vault"})
+        self.artifact = build_artifact(
+            w=[float(v) for v in self.global_model.w],
+            b=float(self.global_model.b),
+            version="fl-session-v1",
+            trained_on="synthetic-profiles:" + ",".join(self._final_profiles),
+            rounds=self.current_round,
+            seed=int(self.session.config["seed"]),
+            metrics={
+                "mae_points": round(final_metrics["mae"], 6),
+                "r2": round(final_metrics["r2"], 6),
+                "high_risk_acc": round(final_metrics["acc"], 6),
+                "mode": "live",
+                "live_events": self._live_events,
+                "vault_nodes": vault_nodes,
+            },
+        )
+        kv.set(
+            kv_defaults.fl_artifact_key(self.session.session_id),
+            json.dumps(self.artifact),
+            ttl_s=LEDGER_TTL_S,
+        )
+        async with self._lock:
+            self.session.status = "done"
+            self.session.save()
+        await self.hub.publish(
+            Event("session_done", {"status": "done", "ledger_head": self.ledger.head})
+        )
+        await self._session_end_nodes("done")
+        self._save_ledger()
+        self._anchor("fl.session.done", status="done")
 
     # -- main loop ----------------------------------------------------------
 

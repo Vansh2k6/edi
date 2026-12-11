@@ -52,6 +52,11 @@ class LocalNode:
         self._sk: bytes | None = None
         self._secagg_peers: dict[str, bytes] = {}
         self._secagg_order: list[str] = []
+        self._emit_event: str | None = None
+
+    async def emit_data_event(self, kind: str) -> None:
+        """Send one data_event frame (live-mode test/rehearsal hook)."""
+        await self.transport.send({"type": "data_event", "kind": kind})
 
     async def run(self) -> None:
         """Serve until the transport closes or ``session_end`` arrives."""

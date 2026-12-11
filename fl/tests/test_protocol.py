@@ -112,3 +112,45 @@ def test_bad_profile_rejected() -> None:
 def test_error_message_length_capped() -> None:
     with pytest.raises(FrameError):
         encode({"type": "error", "code": "X", "message": "a" * 200})
+
+
+def test_data_event_round_trips_and_is_strict() -> None:
+    from privacyfl.protocol import DATA_EVENT_KINDS, DataEvent
+
+    for kind in DATA_EVENT_KINDS:
+        msg = decode(encode({"type": "data_event", "kind": kind}))
+        assert isinstance(msg, DataEvent)
+        assert msg.kind == kind
+    with pytest.raises(FrameError):
+        decode(json.dumps({"type": "data_event", "kind": "upload", "file": "x.pdf"}).encode())
+    with pytest.raises(FrameError):
+        encode({"type": "data_event", "kind": "steal"})
+    with pytest.raises(FrameError):
+        encode({"type": "data_event"})
+
+
+def test_vault_client_kind_accepted() -> None:
+    msg = decode(
+        encode(
+            {
+                "type": "hello",
+                "code": "ABCD1234",
+                "profile": "bank",
+                "client_kind": "vault",
+                "n_train": 480,
+                "proto_version": 1,
+            }
+        )
+    )
+    assert msg.client_kind == "vault"
+    with pytest.raises(FrameError):
+        encode(
+            {
+                "type": "hello",
+                "code": "ABCD1234",
+                "profile": "bank",
+                "client_kind": "evil",
+                "n_train": 480,
+                "proto_version": 1,
+            }
+        )

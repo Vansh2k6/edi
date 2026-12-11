@@ -30,6 +30,19 @@ class _Message(_Strict):
     type: str
 
 
+DATA_EVENT_KINDS = ("upload", "share", "revoke", "reclassify", "delete")
+DataEventKind = Literal["upload", "share", "revoke", "reclassify", "delete"]
+CLIENT_KINDS = ("cli", "browser", "inproc", "vault", "python")
+ERROR_CODES = (
+    "SCHEMA_VIOLATION",
+    "STALE_ROUND",
+    "DUPLICATE_UPDATE",
+    "UPDATE_OUT_OF_BOUNDS",
+    "PROFILE_TAKEN",
+    "RATE_LIMITED",
+)
+
+
 class _Weights(_Message):
     w: list[float]
     b: float
@@ -52,11 +65,18 @@ class _Weights(_Message):
         return value
 
 
+class DataEvent(_Message):
+    """N->C: one vault action happened. Kind only; no field can identify a file."""
+
+    type: Literal["data_event"] = "data_event"
+    kind: DataEventKind
+
+
 class Hello(_Message):
     type: Literal["hello"] = "hello"
     code: str = Field(min_length=1, max_length=64)
     profile: ProfileName
-    client_kind: str = Field(min_length=1, max_length=16)
+    client_kind: Literal["cli", "browser", "inproc", "vault", "python"]
     n_train: int = Field(ge=1, le=100000, strict=True)
     proto_version: int = Field(ge=1, strict=True)
 
@@ -199,6 +219,7 @@ _MESSAGE_CLASSES = (
     SecaggKey,
     SecaggKeyList,
     RoundDroppedSecagg,
+    DataEvent,
     Receipt,
     RoundEnd,
     SessionEnd,
@@ -228,9 +249,7 @@ def encode(message: BaseModel | dict) -> bytes:
     else:
         raise TypeError("encode expects a pydantic model or a dict")
 
-    raw = json.dumps(
-        obj, sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode("utf-8")
+    raw = json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     if len(raw) > FRAME_LIMIT:
         raise FrameError(f"frame too large: {len(raw)} > {FRAME_LIMIT}")
     return raw
@@ -298,9 +317,14 @@ def _first_error(exc: ValidationError) -> str:
 
 
 __all__ = [
+    "CLIENT_KINDS",
+    "DATA_EVENT_KINDS",
+    "ERROR_CODES",
     "FRAME_LIMIT",
     "MESSAGE_MODELS",
     "PROFILE_NAMES",
+    "DataEvent",
+    "DataEventKind",
     "ErrorMessage",
     "FrameError",
     "Hello",

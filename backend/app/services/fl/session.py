@@ -6,6 +6,7 @@ process lives; KV holds the same JSON so the store seam stays honest.
 Data survives only for the life of this backend process until
 Postgres/Redis replace the in-memory stores (8.5).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -38,6 +39,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "delta_max_w": 1.2468,
     "delta_max_b": 0.7254,
     "secagg": False,
+    "mode": "rounds",
+    "min_round_interval_s": 5,
+    "event_debounce_s": 3,
+    "max_rounds": 200,
 }
 
 
@@ -73,6 +78,17 @@ def sanitize_config(raw: dict | None) -> dict[str, Any]:
     if cfg["delta_max_w"] <= 0 or cfg["delta_max_b"] <= 0:
         raise ValueError("delta_max values must be positive")
     cfg["secagg"] = bool(cfg["secagg"])
+    if cfg["mode"] not in ("rounds", "live"):
+        raise ValueError('mode must be "rounds" or "live"')
+    cfg["min_round_interval_s"] = float(cfg["min_round_interval_s"])
+    if not 0 <= cfg["min_round_interval_s"] <= 300:
+        raise ValueError("min_round_interval_s must be 0..300")
+    cfg["event_debounce_s"] = float(cfg["event_debounce_s"])
+    if not 0 <= cfg["event_debounce_s"] <= 300:
+        raise ValueError("event_debounce_s must be 0..300")
+    cfg["max_rounds"] = int(cfg["max_rounds"])
+    if not 1 <= cfg["max_rounds"] <= 1000:
+        raise ValueError("max_rounds must be 1..1000")
     return cfg
 
 

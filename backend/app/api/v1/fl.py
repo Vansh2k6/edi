@@ -5,6 +5,7 @@ WS secrets arrive in the FIRST message only - never the URL path or query.
 Non-owner access to a session reads as 404 (never a generic 403).
 Rate limits: 10/min join attempts per IP, max 12 sockets per session.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -149,9 +150,7 @@ async def check_join(request: Request) -> dict[str, Any]:
 
 
 @router.post("/sessions")
-async def create_session(
-    request: Request, owner_id: str = Depends(require_user)
-) -> dict[str, Any]:
+async def create_session(request: Request, owner_id: str = Depends(require_user)) -> dict[str, Any]:
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001
@@ -176,9 +175,7 @@ async def create_session(
     hub = Hub(session_id)
     coord = Coordinator(session=session, hub=hub)
     _registries[session_id] = (session, coord, hub)
-    await hub.publish(
-        Event("session_created", {"config": dict(config), "status": "created"})
-    )
+    await hub.publish(Event("session_created", {"config": dict(config), "status": "created"}))
     return envelope(
         {
             "session_id": session_id,
@@ -191,9 +188,7 @@ async def create_session(
 
 
 @router.get("/sessions/{session_id}")
-async def get_session(
-    session_id: str, owner_id: str = Depends(require_user)
-) -> dict[str, Any]:
+async def get_session(session_id: str, owner_id: str = Depends(require_user)) -> dict[str, Any]:
     session, coord, hub = _get_or_404(session_id, owner_id)
     data = session.public_dict()
     data["nodes"] = [
@@ -212,27 +207,55 @@ async def get_session(
 
 
 @router.post("/sessions/{session_id}/start")
-async def start_session(
-    session_id: str, owner_id: str = Depends(require_user)
-) -> dict[str, Any]:
+async def start_session(session_id: str, owner_id: str = Depends(require_user)) -> dict[str, Any]:
     _session, coord, _hub = _get_or_404(session_id, owner_id)
     await coord.start()
     return envelope({"session_id": session_id, "status": _session.status})
 
 
-@router.post("/sessions/{session_id}/abort")
-async def abort_session(
+@router.post("/sessions/{session_id}/run-round")
+async def run_round(session_id: str, owner_id: str = Depends(require_user)) -> dict[str, Any]:
+    session, coord, _hub = _get_or_404(session_id, owner_id)
+    if session.config.get("mode") != "live":
+        raise ApiError("VALIDATION_ERROR", "run-round is only for live sessions")
+    started = await coord.request_round("manual")
+    return envelope({"session_id": session_id, "status": session.status, "queued": started})
+
+
+@router.post("/sessions/{session_id}/stop")
+async def stop_session(session_id: str, owner_id: str = Depends(require_user)) -> dict[str, Any]:
+    session, coord, _hub = _get_or_404(session_id, owner_id)
+    if session.config.get("mode") != "live":
+        raise ApiError("VALIDATION_ERROR", "stop is only for live sessions")
+    await coord.stop()
+    return envelope({"session_id": session_id, "status": session.status})
+
+
+@router.post("/sessions/{session_id}/join-code")
+async def new_join_code_ep(
     session_id: str, owner_id: str = Depends(require_user)
 ) -> dict[str, Any]:
+    session, _coord, _hub = _get_or_404(session_id, owner_id)
+    if session.join_code:
+        kv.pop(kv_defaults.fl_join_key(session.join_code))
+    session.join_code = new_join_code()
+    session.codes_revoked = False
+    session.save_secrets()
+    session.save()
+    return envelope(
+        {"session_id": session_id, "status": session.status, "join_code": session.join_code}
+    )
+
+
+@router.post("/sessions/{session_id}/abort")
+async def abort_session(session_id: str, owner_id: str = Depends(require_user)) -> dict[str, Any]:
     _session, coord, _hub = _get_or_404(session_id, owner_id)
     await coord.abort()
     return envelope({"session_id": session_id, "status": _session.status})
 
 
 @router.post("/sessions/{session_id}/revoke-codes")
-async def revoke_codes(
-    session_id: str, owner_id: str = Depends(require_user)
-) -> dict[str, Any]:
+async def revoke_codes(session_id: str, owner_id: str = Depends(require_user)) -> dict[str, Any]:
     session, _coord, hub = _get_or_404(session_id, owner_id)
     session.revoke_codes()
     return envelope({"session_id": session_id, "status": session.status})
@@ -275,9 +298,7 @@ async def add_local_nodes(
 
 
 @router.get("/sessions/{session_id}/artifact")
-async def get_artifact(
-    session_id: str, owner_id: str = Depends(require_user)
-) -> dict[str, Any]:
+async def get_artifact(session_id: str, owner_id: str = Depends(require_user)) -> dict[str, Any]:
     _session, coord, _hub = _get_or_404(session_id, owner_id)
     raw = kv.get(kv_defaults.fl_artifact_key(session_id))
     if raw:
@@ -466,9 +487,7 @@ async def ws_node(ws: WebSocket) -> None:
     profile = str(hello.profile)
     if profile in coord.nodes and coord.nodes[profile].connected:
         try:
-            frame = encode(
-                {"type": "error", "code": "PROFILE_TAKEN", "message": "profile taken"}
-            )
+            frame = encode({"type": "error", "code": "PROFILE_TAKEN", "message": "profile taken"})
             await ws.send_text(frame.decode())
         except Exception as exc:  # noqa: BLE001
             logger.debug("fl profile-taken send failed: %s", type(exc).__name__)

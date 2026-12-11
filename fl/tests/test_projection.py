@@ -98,3 +98,30 @@ def test_unknown_event_type_projects_to_none(fn) -> None:
 
 def test_unknown_event_type_node_none() -> None:
     assert project_node(Event("nope", {"node_id": "bank-1"}), "bank-1") is None
+
+
+LIVE_EVENTS = [
+    Event("data_event", {"node_id": "bank-1", "profile": "bank", "kind": "upload",
+                         "t": "2026-12-11T00:00:00Z", "w": [1, 2, 3, 4, 5], "n": 480}),
+    Event("round_trigger", {"round": 1, "trigger": "data_event", "node_id": "bank-1",
+                            "w": [1, 2, 3, 4, 5]}),
+    Event("rate_limited", {"node_id": "bank-1", "code": "RATE_LIMITED"}),
+]
+
+
+@pytest.mark.parametrize("event", LIVE_EVENTS)
+def test_live_events_never_reach_node_or_public(event: Event) -> None:
+    assert project_node(event, "bank-1") is None
+    assert project_node(event, "hospital-1") is None
+    assert project_public(event) is None
+
+
+def test_live_events_reach_admin_with_exact_fields() -> None:
+    adm = project_admin(LIVE_EVENTS[0])
+    assert adm == {"type": "data_event", "node_id": "bank-1", "profile": "bank",
+                   "kind": "upload", "t": "2026-12-11T00:00:00Z"}
+    adm = project_admin(LIVE_EVENTS[1])
+    assert adm == {"type": "round_trigger", "round": 1, "trigger": "data_event",
+                   "node_id": "bank-1"}
+    adm = project_admin(LIVE_EVENTS[2])
+    assert adm == {"type": "rate_limited", "node_id": "bank-1", "code": "RATE_LIMITED"}

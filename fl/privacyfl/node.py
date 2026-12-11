@@ -10,10 +10,12 @@ Flagged dev modes (never default):
   --rogue rows        send a record-shaped payload (demo of SCHEMA_VIOLATION)
   --rogue poison      send honest values x100 (demo of UPDATE_OUT_OF_BOUNDS)
   --replay-last       resend the last update once (demo of DUPLICATE_UPDATE)
+  --emit-event KIND   send one data_event after joining (live mode dev flag)
 
 Usage:
     python -m privacyfl.node --code ABCD1234 --profile bank --server ws://127.0.0.1:8000
 """
+
 from __future__ import annotations
 
 import argparse
@@ -45,12 +47,15 @@ class ReceiptNode:
         dump_received: bool = False,
         rogue: str | None = None,
         replay_last: bool = False,
+        emit_event: str | None = None,
     ) -> None:
         self.profile = profile
         self.wire_log = wire_log
         self.dump_received = dump_received
         self.rogue = rogue
         self.replay_last = replay_last
+        self.emit_event = emit_event
+        self._emitted = False
         self.node_id: str | None = None
         self.seed = 42
         self.config: dict = {}
@@ -69,8 +74,7 @@ class ReceiptNode:
     def _receipt_line(self, kind: str, round_no: int, raw: bytes, extra: str = "") -> None:
         digest = hashlib.sha256(raw).hexdigest()
         print(
-            f"receipt round={round_no} kind={kind} bytes={len(raw)} "
-            f"sha256={digest}{extra}",
+            f"receipt round={round_no} kind={kind} bytes={len(raw)} sha256={digest}{extra}",
             flush=True,
         )
 
@@ -101,6 +105,11 @@ class ReceiptNode:
                 self.config = dict(frame.config or {})
                 self.train, self.val = split_profile(profile, self.seed)
                 print(f"welcome node_id={self.node_id} profile={self.profile}", flush=True)
+                if self.emit_event and not self._emitted:
+                    self._emitted = True
+                    raw_out = encode({"type": "data_event", "kind": self.emit_event})
+                    await ws.send(raw_out.decode())
+                    self._log("out", raw_out)
                 if self.config.get("secagg") and self._sk is None:
                     self._sk, pk = generate_keypair()
                     pub = base64.urlsafe_b64encode(pk).decode().rstrip("=")
@@ -132,8 +141,7 @@ class ReceiptNode:
                 print(f"error code={frame.code} message={frame.message}", flush=True)
             elif ftype == "round_end":
                 print(
-                    f"round {frame.round} done mae={frame.global_mae:.4f} "
-                    f"r2={frame.global_r2:.4f}",
+                    f"round {frame.round} done mae={frame.global_mae:.4f} r2={frame.global_r2:.4f}",
                     flush=True,
                 )
             elif ftype == "session_end":
@@ -146,7 +154,12 @@ class ReceiptNode:
         rnd = int(frame.round)
         expected = model_sha256(frame.w, frame.b)
         verified = expected == frame.model_sha256
-        self._receipt_line("round_start", rnd, encode(frame) if verified else b"", " verified=true" if verified else " verified=false")
+        self._receipt_line(
+            "round_start",
+            rnd,
+            encode(frame) if verified else b"",
+            " verified=true" if verified else " verified=false",
+        )
         if not verified:
             print(f"round {rnd}: model hash mismatch, refusing to train", flush=True)
             return
@@ -186,12 +199,18 @@ class ReceiptNode:
             if self._sk is None or self.node_id is None or not self._secagg_peers:
                 return
             masked = masked_vector(
-                [*w, b], int(result.n), own_id=self.node_id,
-                peer_pks=self._secagg_peers, order=self._secagg_order,
-                round_no=rnd, own_sk=self._sk,
+                [*w, b],
+                int(result.n),
+                own_id=self.node_id,
+                peer_pks=self._secagg_peers,
+                order=self._secagg_order,
+                round_no=rnd,
+                own_sk=self._sk,
             )
             upd = MaskedUpdate(
-                type="masked_update", round=rnd, masked=[int(v) for v in masked],
+                type="masked_update",
+                round=rnd,
+                masked=[int(v) for v in masked],
                 n=int(result.n),
                 metrics=UpdateMetrics(
                     train_loss=max(result.train_loss, 0.0),
@@ -248,6 +267,7 @@ async def _main(args: argparse.Namespace) -> int:
         dump_received=args.dump_received,
         rogue=args.rogue,
         replay_last=args.replay_last,
+        emit_event=args.emit_event,
     )
     async with websockets.connect(url) as ws:
         await node.run(ws, args.code)
@@ -259,13 +279,23 @@ def main(argv: list[str] | None = None) -> int:
         prog="privacyfl.node",
         description="FL node: receipt lines only. Simulated — separate devices on synthetic data.",
     )
-    parser.add_argument("--code", required=True, help="8-character join code from the admin console")
+    parser.add_argument(
+        "--code", required=True, help="8-character join code from the admin console"
+    )
     parser.add_argument("--profile", required=True, choices=sorted(PROFILES))
     parser.add_argument("--server", default="ws://127.0.0.1:8000")
     parser.add_argument("--wire-log", action="store_true", help="dev only: print raw frames")
-    parser.add_argument("--dump-received", action="store_true", help="dev only: print received weights")
+    parser.add_argument(
+        "--dump-received", action="store_true", help="dev only: print received weights"
+    )
     parser.add_argument("--rogue", choices=["rows", "poison"], default=None)
     parser.add_argument("--replay-last", action="store_true")
+    parser.add_argument(
+        "--emit-event",
+        choices=["upload", "share", "revoke", "reclassify", "delete"],
+        default=None,
+        help="dev only: send one data_event after joining (live mode)",
+    )
     args = parser.parse_args(argv)
     return asyncio.run(_main(args))
 
