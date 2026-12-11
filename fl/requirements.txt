@@ -1,0 +1,5 @@
+# privacyfl runtime dependencies (synthetic data only)
+numpy>=1.26
+pydantic>=2
+# websockets is only needed by the node CLI (Phase 2):
+# websockets>=12

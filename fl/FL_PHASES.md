@@ -1,8 +1,13 @@
 # Federated Learning Simulation — Phases, Gates & Checkpoints
 
-**Place in repo:** `CONTEXT/FL_PHASES.md` · **Companion:** `FL_ARCHITECTURE.md` (section numbers below refer to it) · **Prompts:** `FL_AGENT_PROMPTS.md`
+**Version 1.1 · Place in repo:** `fl/FL_PHASES.md` · **Companions:** `fl/FL_ARCHITECTURE.md` (section numbers below refer to it), `fl/FL_AGENT_PROMPTS.md`, `fl/FL_CRITIQUE_RESPONSE.md`
 
-Effort sizes are relative [Guessing]: **S** small, **M** medium, **L** large. Real time depends on your agent and your devices.
+Effort sizes are relative [Guessing]: **S** small, **M** medium, **L** large.
+
+**Roles used in every test below**
+- **Head PC** = admin console (`/admin/fl`, `/admin/fl/lab`). Sees weights in and out.
+- **Child nodes** = Python node on PC B, browser node on the phone, in-process nodes. See receipts only.
+- **Audience** = `/fl/live` on any extra screen. Sees round summaries only.
 
 ---
 
@@ -10,10 +15,10 @@ Effort sizes are relative [Guessing]: **S** small, **M** medium, **L** large. Re
 
 | Phase | Name | Size | Depends on | Ends with |
 |---|---|---|---|---|
-| 0 | Groundwork | S | none | Gate G0 |
-| 1 | FL core, headless | M | 0 | **Gate G1** (curves prove federation works) |
-| 2 | Network + Lab page | L | 1 | **CHECKPOINT A** (you test everything) |
-| 3 | Polished dashboard | L | 2 | Gate G3 |
+| 0 | Groundwork + doc reconciliation | S | none | Gate G0 |
+| 1 | FL core, headless | M | 0 | **Gate G1** |
+| 2 | Network, role channels, ledger, Lab console | L | 1 | **CHECKPOINT A** |
+| 3 | Admin console, node receipts UI, audience view | L | 2 | Gate G3 |
 | 4 | Browser node + vault on phone | M | 2 (parallel with 3) | Gate G4 |
 | 5 | Secure aggregation (optional) | M | 2 | Gate G5 |
 | 6 | Demo packaging + final rehearsal | S | 3, 4 | **FINAL REHEARSAL** |
@@ -24,152 +29,148 @@ Effort sizes are relative [Guessing]: **S** small, **M** medium, **L** large. Re
                └──────────▶ 5 (optional) ┘
 ```
 
-**Cut line if time runs short:** drop Phase 5 first; then simplify Phase 3 visuals (keep wire inspector, weight bars, three curves, privacy ledger); then reduce Phase 4 vault work to shell + bottom nav + cards. **Never cut** Gate G1, Checkpoint A or the Final Rehearsal.
+**Cut line:** drop Phase 5 first; then trim Phase 3 visuals (keep transfer pop-ups, ledger, weight bars, three curves, wire inspector); then reduce Phase 4 vault work to shell + bottom nav + cards. **Never cut** Gate G1, the projection tests, Checkpoint A or the Final Rehearsal.
 
-**Who tests what:** an agent cannot hold your phone. Every phase ends with automated gates **and** a short "You test" list. An agent report of "done" does not mean the phone works.
+**An agent cannot hold your phone.** Every phase ends with automated gates **and** "You test" steps.
 
 ---
 
-## 2. Phase 0 — Groundwork (S)
-
-**Goal:** Remove known blockers before building on them.
+## 2. Phase 0 — Groundwork + doc reconciliation (S)
 
 **Deliverables**
-1. `backend/requirements.txt` fixed (handbook D20): all runtime deps pinned from the working venv; a clean venv installs and boots.
-2. Env flags: `VAULT_COOKIE_SECURE` (cookie `secure` attribute), `VAULT_SERVE_SPA` (serve `frontend/dist` with SPA fallback excluding `/api`, `/health`).
-3. `backend/scripts/make_admin.py <email>`: promotes an existing user to `role=admin`.
-4. `scripts/run_demo.sh` and `scripts/run_demo.ps1`: build frontend if needed, start uvicorn on `0.0.0.0:8000`, print local/LAN URLs, print tunnel instructions, use `cloudflared` if on PATH.
-5. `frontend/src/features/dev/KdfBench.tsx` at `/dev/kdf-bench` (only when `VITE_ENABLE_BENCH=1`): measures Argon2id derive time for three parameter sets and shows pass/fail against 3 s.
-6. `AppShell`: `/fl/live` and `/fl/node` treated as bare public routes (placeholder pages are fine).
+1. `backend/requirements.txt` fixed (handbook D20); clean venv installs and boots.
+2. Env flags `VAULT_COOKIE_SECURE`, `VAULT_SERVE_SPA` (+ tests).
+3. `backend/scripts/make_admin.py <email>`.
+4. `scripts/run_demo.sh` / `.ps1`: build, serve on `0.0.0.0:8000`, print URLs, tunnel instructions.
+5. `/dev/kdf-bench` (only with `VITE_ENABLE_BENCH=1`).
+6. `AppShell`: `/fl/live` and `/fl/node` as bare public routes with placeholder pages and a test that they import nothing using WebCrypto.
+7. **Doc reconciliation:** apply every change in architecture §19 to the handbook, TASKS, PRD and ARCH; list each edit in `fl/FL_DECISIONS_LOG.md`. Verify no document still says Flower, Docker nodes, scikit-learn, joblib, "gradients", "weight deltas" or "consented sample data" for FL.
+8. Confirm `fl/FL_ARCHITECTURE.md`, `FL_PHASES.md`, `FL_AGENT_PROMPTS.md`, `FL_CRITIQUE_RESPONSE.md` are all present in `fl/` and that no doc links to a file that does not exist (files the agent will create later are named as "created in Phase N").
 
-**Gate G0:** all existing tests still pass; clean-venv install works; `run_demo` serves the SPA on one port; `make_admin` works against a test user.
+**Gate G0:** existing tests pass; clean-venv install works; SPA served on one port; `make_admin` test passes; link check passes.
 
-**You test:** open the app on your phone through the tunnel URL; run `/dev/kdf-bench` on the phone and send me the three timings.
+**You test:** open the app on your phone through the tunnel; run `/dev/kdf-bench` on the phone and note the three timings.
 
 ---
 
 ## 3. Phase 1 — FL core, headless (M)
 
-**Goal:** The entire simulation runs offline in one process and proves federation does something.
+**Deliverables:** `fl/privacyfl` package per architecture §4–§7 and §8.5: PRNG, profiles, policy, generator (**age feature capped at 1.5**), model, FedAvg, metrics, baselines, `protocol.py` (incl. `receipt`, bounds), `projection.py`, `ledger.py` (+ `python -m privacyfl.ledger verify`), `artifact.py` (**HMAC**, `model_sha256` integer hashing), `sim` CLI, `spec/golden.json`, tests. Measure the honest **delta norm** distribution to set `delta_max`.
 
-**Deliverables:** `fl/` package per architecture §4–§6: PRNG, profiles, policy, generator, model, FedAvg, metrics, baselines, protocol schemas, artifact, `sim` CLI, `spec/golden.json`, tests.
+**Gate G1 (agent measures and reports actual numbers)**
+1. Same seed, same machine ⇒ identical weights and hash. Cross-implementation equality only within tolerance.
+2. Round-15 federated test MAE **≤ 0.8 ×** mean local-only MAE.
+3. Round-15 federated test MAE **≤ 1.15 ×** the closed-form ceiling.
+4. Federated MAE non-increasing after round 3 except noise ≤ 2% [Guessing on tolerance].
+5. **Age-cap regression test:** for rows with `age_raw > 1`, the ceiling model's mean absolute error is within 0.5 points of its error on rows with `age_raw ≤ 1`.
+6. `delta_max` recorded = 3 × max honest delta norm (3 seeds × all profiles).
+7. Projection property tests and ledger tamper tests pass.
+8. Golden vectors committed; pytest green.
+9. If 2–4 fail the agent may tune profile knobs (§5.4) but must log each change. **It may not relax the gate.**
 
-`python -m privacyfl.sim --profiles bank,hospital,mobile --rounds 15 --seed 42 --json out.json` prints a per-round table (federated, local-only, centralised MAE; R²; high-risk accuracy), the ceiling, and the final artifact hash.
-
-**Gate G1 (targets; the agent must measure and report actual numbers)**
-1. Same seed ⇒ **identical** weights and hash on two runs.
-2. At round 15, federated test MAE **≤ 0.8 ×** mean local-only MAE.
-3. At round 15, federated test MAE **≤ 1.15 ×** the closed-form ceiling.
-4. Federated MAE is non-increasing after round 3 except for noise ≤ 2% [Guessing on exact tolerance].
-5. Golden vectors committed; all pytest green.
-6. If 2–3 fail, the agent may tune profile knobs (architecture §5.4) but must log every change in `CONTEXT/FL_DECISIONS_LOG.md`. **It may not relax the gate.**
-
-**You test:** run the `sim` command yourself; look at the table; confirm the federated line sits clearly below local-only and near the ceiling.
+**You test:** run `python -m privacyfl.sim --profiles bank,hospital,mobile --rounds 15 --seed 42`; confirm federated sits clearly below local-only and near the ceiling; run `python -m privacyfl.ledger verify` on the sample ledger it writes, edit one number, confirm it fails.
 
 ---
 
-## 4. Phase 2 — Network + Lab page (L) → CHECKPOINT A
+## 4. Phase 2 — Network, role channels, ledger, Lab console (L) → CHECKPOINT A
 
-**Goal:** Real devices, real wire, a plain page where you can see and test every part.
+**Deliverables:** coordinator, session lifecycle, transports, **three WebSocket channels with server-side projection**, receipts, **transfer ledger + audit anchor**, bounds / replay / stale-round checks, **strict quorum**, owner binding, fragment-only secrets (join code, audience token), Python node CLI with dev flags (`--wire-log`, `--dump-received`, `--rogue`, `--replay-last`), `probe` tool for the public channel, **admin-only Lab console** (`/admin/fl/lab`), minimal audience page.
 
-**Deliverables:** coordinator, session lifecycle, transport abstraction (WebSocket + in-process), REST + WS endpoints (architecture §8, §14), Python node CLI with `--wire-log` and `--rogue`, KV persistence, event stream with replay, **Lab page** (architecture §10.2), spectator route (minimal).
+**Gate G2:** all automated gates green; coordinator with in-process nodes equals `sim` (tolerance 1e-6); projection property tests pass for every event type; non-admin and non-owner admin rejected; no body/code/token in logs.
 
-**Gate G2:** coordinator run with in-process nodes yields the same final weights as `sim` (tolerance 1e-6); rogue, timeout, skip and abort tests pass; all gates green.
+### CHECKPOINT A — "Weights on the wire, visible only to the head PC"
 
-### CHECKPOINT A — "Weights on the wire" (you run this)
-
-Prerequisites: Phase 0 done; admin user exists; two devices available (PC A + PC B, or PC A + a second terminal if you only have one machine). Phone joins as **spectator** only (browser node arrives in Phase 4).
+Prerequisites: Phase 0 done; admin user exists; at least two devices (head PC + PC B, or head PC + a second terminal). The phone is the **audience** here (browser node arrives in Phase 4).
 
 | # | Do this | You should see | If not |
 |---|---|---|---|
-| A1 | `run_demo`, log in as admin, open `/admin/fl/lab`, create a session | Join code, spectator link, session in `lobby` | Check backend log for the error envelope; report it |
-| A2 | On PC A: `python -m privacyfl.node --server http://localhost:8000 --code <CODE> --profile bank --wire-log bank.log` | Terminal prints private-data stats (rows, feature means); Lab shows `node_joined` | Report terminal output |
-| A3 | On PC B (via tunnel or LAN URL): same command with `--profile hospital --wire-log hospital.log` | Second node appears; client kind `python` | Likely network isolation; try the tunnel or a phone hotspot |
-| A4 | Lab → "Add simulated node" → `mobile` | Third node appears; client kind `inproc` | |
-| A5 | Open the spectator link on your phone | Same node list and events appear live | HTTPS needed only for the vault, not this page; report if blank |
-| A6 | Press **Start** | 15 rounds run. For each round the log shows `round_start` (6 numbers) out and `update` (6 numbers + `n`) in, each ≤ 2 KB | |
-| A7 | Look at the **FedAvg verifier** for 3 different rounds | Browser-computed average equals the coordinator's value, all ✓ | **Any ✗ is a bug; report the round** |
-| A8 | Open `bank.log` and `hospital.log` | Only `hello`/`update`-shaped JSON: no rows, no feature lists | **Any record-shaped line is a bug** |
-| A9 | Compare the final artifact weights with `python -m privacyfl.sim` using the same profiles and seed | Equal within 1e-6, same hash | Report both outputs |
-| A10 | New session. Run a node with `--rogue` | `SCHEMA_VIOLATION` event; node dropped; session continues | |
-| A11 | New session. Kill the PC B node during round 4 | `node_timeout`, round completes with remaining nodes (or `round_skipped` if below `min_nodes`) | |
-| A12 | Let a viewer reload the spectator page mid-session | Event history replays; state is consistent | |
-| A13 | Abort a session mid-run | `session_aborted` on all clients | |
+| A1 | Head PC: log in as admin, open `/admin/fl/lab`, create a session | Join code, audience link, session in `lobby`. Code appears **only here** | Report the error envelope |
+| A2 | Head PC terminal: `python -m privacyfl.node --server http://localhost:8000 --code <CODE> --profile bank --wire-log bank.log --dump-received` | Node prints private-data stats; Lab shows `node_joined` | Report terminal output |
+| A3 | PC B (tunnel URL or LAN): same with `--profile hospital --wire-log hospital.log --dump-received` | Second node appears | Likely network isolation; use tunnel or hotspot |
+| A4 | Lab → "Add simulated node" → `mobile` | Third node, kind `inproc` | |
+| A5 | Phone (or any extra screen): open the audience link | Round counter only; no node names, no numbers | Report what appears |
+| A6 | Lab → **Start** | For **every round and every node** the head PC shows a pop-up `⬆ Global model sent` and `⬇ Weights received`, plus ledger rows with the 6 numbers, bytes, hash, ✓ checks | **Missing in/out rows = bug** |
+| A7 | Look at the PC B and head-PC node terminals | Only **receipt lines**: `model weights received … ✓ hash verified`, `update delivered … ✓ receipt matches`. **No weight numbers printed** | **Any weight value shown = bug** |
+| A8 | Compare the 8-character hashes: node terminal vs head-PC ledger for the same round | They match (model hash in, update hash out) | Report round and values |
+| A9 | `--dump-received` output on bank | Only `welcome`, `round_start`, `receipt`, `round_end`. **No other node's data, no node list** | **Any other node's data = bug** |
+| A10 | `python -m privacyfl.probe --role public --server … --token <audience token>` | Frames contain only `round`, `model_sha256`, `node_count`, global metrics. **No `w`, `b`, `n`, `node_id`, `profile`** | **Any of those = bug** |
+| A11 | Admin verifier on the Lab page for 3 rounds | FedAvg recomputed in the browser equals coordinator value, all ✓ | **Any ✗ = bug** |
+| A12 | Open `bank.log` and `hospital.log` | Only schema frames; no rows, no feature lists | **Any record-shaped line = bug** |
+| A13 | Download the ledger; `python -m privacyfl.ledger verify ledger.json` → OK. Edit one number; verify again | OK, then FAIL naming the first broken index | |
+| A14 | Compare final artifact with `python -m privacyfl.sim` (same profiles, seed) | Weights equal within 1e-6; HMAC valid | Report both outputs |
+| A15 | New session: run a node with `--rogue rows`, then `--rogue poison` | `SCHEMA_VIOLATION` and `UPDATE_OUT_OF_BOUNDS` events on the head PC; session continues | |
+| A16 | New session: node with `--replay-last` | `DUPLICATE_UPDATE` event; aggregate unchanged | |
+| A17 | Kill PC B's node during round 4 | `node_left`; later rounds continue with remaining nodes if ≥ `min_nodes`. For a **hang without disconnect**: `node_timeout` + `round_skipped` (strict) | |
+| A18 | Log in as an ordinary (non-admin) user, try `/admin/fl/lab` and `/ws/admin` | Denied | **Access = bug** |
+| A19 | Reload the head-PC console mid-session | Events replay; ledger consistent | |
+| A20 | Abort a session | `session_aborted` everywhere; audit anchor written | |
 
-**Checkpoint A passes** when A1–A13 pass. Anything failing goes to the fix-loop prompt (`FL_AGENT_PROMPTS.md`, Prompt CP). Do not start Phase 3 until it passes; the polished UI is built on this contract.
+**Checkpoint A passes** when A1–A20 pass. Failures go to Prompt CP. **Do not start Phase 3 until A6–A10 and A13 pass**, because the visibility contract is what everything else builds on.
 
 ---
 
-## 5. Phase 3 — Polished dashboard (L)
+## 5. Phase 3 — Admin console, receipts UI, audience view (L)
 
-**Goal:** The part people actually look at.
+**Deliverables:** architecture §10.3–§10.5: admin console (pop-ups, detail drawer, ledger table with in-browser chain verify, topology, weight bars, trajectories, three curves, node cards, FedAvg verifier, wire inspector, privacy panel, rogue demos, final panel, join/QR panel, revoke codes), receipt pop-ups and receipt list for nodes, minimal audience page. **Separate state modules per role.**
 
-**Deliverables:** `/admin/fl` and `/fl/live` full dashboard per architecture §10.3: topology animation, weight bars with "play last round", trajectories, three-curve chart, node cards, wire inspector, privacy ledger, rogue-node demo button, final artifact panel, QR for join link and spectator link, responsive tabs below 900 px, reduced-motion support, new `--series-*` tokens with updated `tokens.test.ts`.
+**Gate G3:** all gates green; `nodeState` and `publicState` types cannot hold weight values (type-level and runtime tests); FL chunk ≤ 60 KB gz and main bundle growth ≤ 5% (report numbers); fragment scrub test; copy audit against §1.4.
 
-**Gate G3:** all automated gates green; FL chunk ≤ 60 KB gz and main bundle growth ≤ 5% (report measured numbers); no `localStorage`/`sessionStorage`; reducer and component tests pass; copy review against architecture §1.4.
-
-**You test:** run a full session; on desktop check all nine panels; on your phone open `/fl/live` and walk the four tabs; try reduced motion in OS settings.
+**You test:** full session on the head PC (check every panel and pop-up); the phone/extra screen in audience mode (nothing sensitive); PC B terminal (receipts only).
 
 ---
 
 ## 6. Phase 4 — Browser node + vault on phone (M)
 
-**Goal:** A phone is a real node, and the vault itself is comfortable to use on a phone.
-
 **Deliverables**
-- Browser engine in TypeScript (PRNG, policy, generator, trainer, protocol types) passing golden-vector tests against `spec/golden.json`.
-- `/fl/node` page: code entry, profile picker (uses `/fl/join/check`), private-data panel, sent-bytes counter, last raw message, Wake Lock, rejoin.
-- Vault mobile pass per architecture §12.2: bottom tab bar, card tables, bottom sheet upload, input sizing, 3D background gating and lazy load, camera capture, mobile upload warning.
-- Argon2id parameter decision from the Phase 0 benchmark (versioned, recorded).
+- Browser engine (PRNG, policy, generator, trainer, protocol, **pure-JS sha256**) passing golden vectors.
+- `/fl/node`: code from URL fragment (scrubbed) or typed, profile picker, private-data panel, **receipt pop-ups and list (no numbers, no last raw message)**, hash verification of model and receipt, Wake Lock, rejoin.
+- Vault mobile pass (architecture §12.2): bottom tab bar, card tables, bottom sheet, input sizing, 3D gating, camera capture, upload warning, Argon2id decision from the benchmark.
 
-**Gate G4:** golden parity tests pass; component tests for the shell at 390 px and 1280 px widths; existing vault flows (register, login, upload, download) still pass; bundle budgets still hold.
+**Gate G4:** golden parity tests; SHA-256 vectors; shell tests at 390/1280 px; existing vault flows pass; bundle budgets hold.
 
 **You test**
-1. Phone: join a session as `mobile` via `/fl/node`; lock and unlock the screen mid-session; use rejoin.
-2. Confirm the dashboard shows `client_kind: browser` and the round arithmetic still verifies.
-3. Phone: register or log in, unlock the vault, upload a small file, download it back, lock.
-4. Report how heavy it feels (load time, scrolling, battery warmth). Subjective is fine.
+1. Phone joins as `mobile` through the tunnel; the screen shows receipts, **never numbers**; lock/unlock mid-session and rejoin.
+2. Head PC shows `client_kind: browser`, ledger rows for the phone, verifier ✓.
+3. Phone: register/login, unlock, upload, download, lock.
+4. Report how heavy it feels.
 
 ---
 
 ## 7. Phase 5 — Secure aggregation (optional, M)
 
-**Goal:** The coordinator sees only the sum.
+**Deliverables:** architecture §15. **Gate G5:** aggregate equals plain FedAvg within fixed-point tolerance; with `secagg=true` the coordinator, ledger and events hold **no individual plain update**; masked vectors uncorrelated with true updates; one failing node drops the round; admin UI states that per-node weights are unavailable in this mode.
 
-**Deliverables:** architecture §15: key agreement through the coordinator, fixed-point masking, masked-vector view in the dashboard, "round dropped if any participant fails" behaviour, honest labelling.
-
-**Gate G5:** with `secagg=true` the aggregate equals the plain FedAvg within fixed-point tolerance; the coordinator logs and events contain **no individual plain update**; masked vectors do not resemble the true update (statistical test: correlation near 0 over many runs); node failure drops the round cleanly.
-
-**You test:** run one plain and one SecAgg session with the same seed; compare final weights; show the masked view.
+**You test:** one plain and one SecAgg session, same seed; compare final weights; show the masked view; confirm the ledger has no per-node `w` in SecAgg mode.
 
 ---
 
 ## 8. Phase 6 — Demo packaging + final rehearsal (S)
 
-**Goal:** Repeatable on demo day with a known script.
+**Deliverables:** fake-and-watermarked vault sample files, polished `run_demo`, `fl/FL_DEMO_SCRIPT.md` (5 minutes, with the head-PC-only narrative and the honest "what hidden means" line), README section "What this proves / does not prove", claims audit, one-laptop path verified, screenshots if a tool exists.
 
-**Deliverables:** demo seed pack (clearly fake, watermarked "SYNTHETIC" sample files for the vault demo; no real-person data), `run_demo` polish (prints current URLs and QR), the **5-minute demo script** (`CONTEXT/FL_DEMO_SCRIPT.md`), README section "What this proves / does not prove", screenshots, claims audit against architecture §1.4, one-laptop fallback verified.
-
-### FINAL REHEARSAL (you run this, ideally twice)
+### FINAL REHEARSAL (you run it, ideally twice)
 
 | # | Check | Pass |
 |---|---|---|
-| F1 | Cold start from a clean clone using only the README commands | Boots, serves, admin login works |
-| F2 | 3 devices: PC A + PC B + phone browser node, one full 15-round session | Completes; verifier all ✓ |
-| F3 | One-laptop mode: 3 simulated nodes | Completes with same UI |
-| F4 | Phone vault: unlock, upload, download, lock over the tunnel | Works |
-| F5 | Rogue-node button | Rejection visible in inspector and ledger |
-| F6 | Dashboard on phone and PC, reduced motion on | Usable, no motion jank |
-| F7 | Read every on-screen string against the banned phrases | None present |
-| F8 | Run the 5-minute script with a stopwatch | ≤ 5 minutes without improvising |
-| F9 | Pull the network cable or Wi-Fi mid-session | Dashboard shows `node_left`; recovery path works |
-| F10 | Tunnel URL changed since last run | Script prints new URL and QR; everything works |
+| F1 | Cold start from a clean clone using only README commands | Boots; admin login works |
+| F2 | Head PC (admin) + PC B (node) + phone (browser node), 15 rounds | Completes; verifier all ✓ |
+| F3 | During F2: head PC pop-ups for **every** ⬇ in and ⬆ out | Yes |
+| F4 | During F2: PC B terminal and phone screen | Receipts only, no numbers |
+| F5 | Audience screen during F2 | Round summary only |
+| F6 | One-laptop mode with three simulated nodes | Completes; same UI |
+| F7 | Phone vault: unlock, upload, download, lock | Works |
+| F8 | Rogue rows and poison buttons | Both rejections visible; session survives |
+| F9 | Ledger download + offline verify; tamper one number | OK, then FAIL |
+| F10 | Every on-screen string vs banned phrases (§1.4) | None present |
+| F11 | Stopwatch run of the script | ≤ 5 minutes |
+| F12 | Drop Wi-Fi mid-session | `node_left` shown; recovery path works |
+| F13 | Tunnel URL changed since last run | Script prints new URL and QR; all works |
 
 ---
 
-## 9. Definition of done (whole module)
-1. Final Rehearsal F1–F10 pass.
+## 9. Definition of done
+1. Final Rehearsal F1–F13 pass.
 2. All automated gates green in one clean run.
-3. `CONTEXT/FL_DECISIONS_LOG.md` lists every deviation from `FL_ARCHITECTURE.md`.
-4. README and UI contain the "does / does not prove" statement.
-5. Handbook §18 carries a one-line pointer to `FL_ARCHITECTURE.md` as authoritative.
+3. `fl/FL_DECISIONS_LOG.md` lists every deviation and every doc amended.
+4. README and the admin console carry the "does / does not prove" and "what hidden means" statements.
+5. Handbook §18 points to `fl/FL_ARCHITECTURE.md` as authoritative.
