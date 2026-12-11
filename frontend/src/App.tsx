@@ -1,13 +1,20 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 
+import AdminAuditPage from './features/admin/AdminAuditPage';
+import AdminOverviewPage from './features/admin/AdminOverviewPage';
+import AdminUsersPage from './features/admin/AdminUsersPage';
+import AlertsPage from './features/audit/AlertsPage';
+import AuditPage from './features/audit/AuditPage';
 import Login from './features/auth/Login';
 import Signup from './features/auth/Signup';
 import { useLiveSession } from './features/auth/session';
 import DashboardPage from './features/dashboard/DashboardPage';
 import RiskPage from './features/risk/RiskPage';
+import SettingsPage from './features/settings/SettingsPage';
 import RecipientSharePage from './features/sharing/RecipientSharePage';
 import SharingPage from './features/sharing/SharingPage';
+import FileDetailPage from './features/vault/FileDetailPage';
 import FilesPage from './features/vault/FilesPage';
 import AppShell from './shell/AppShell';
 
@@ -59,17 +66,19 @@ export default function App() {
             </RequireSignedOut>
           }
         />
+        <Route path="/" element={<Navigate to="/vault" replace />} />
         <Route path="/vault" element={<DashboardPage />} />
         <Route path="/vault/files" element={<FilesPage />} />
+        <Route path="/vault/files/:dataId" element={<FileDetailPage />} />
         <Route path="/sharing" element={<SharingPage />} />
         <Route path="/share/:shareId" element={<RecipientSharePage />} />
         <Route path="/consent" element={<Navigate to="/sharing" replace />} />
         <Route path="/risk" element={<RiskPage />} />
-        <Route path="/audit" element={<Placeholder title="Audit — Phase 5" />} />
-        <Route path="/alerts" element={<Placeholder title="Alerts — Phase 5" />} />
-        <Route path="/settings" element={<Placeholder title="Settings" />} />
-        <Route path="/admin" element={<Placeholder title="Admin Overview" />} />
-        <Route path="/admin/users" element={<Placeholder title="Admin Users" />} />
+        <Route path="/audit" element={<AuditPage />} />
+        <Route path="/alerts" element={<AlertsPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/admin" element={<AdminOverviewPage />} />
+        <Route path="/admin/users" element={<AdminUsersPage />} />
         <Route
           path="/admin/fl"
           element={
@@ -86,7 +95,7 @@ export default function App() {
             </Suspense>
           }
         />
-        <Route path="/admin/audit" element={<Placeholder title="Admin Audit" />} />
+        <Route path="/admin/audit" element={<AdminAuditPage />} />
         {/* Public FL screens render bare (AppShell skips chrome and auth gate). */}
         <Route
           path="/fl/live"

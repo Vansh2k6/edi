@@ -22,8 +22,10 @@ import json
 import logging
 import re
 import secrets
+import threading
 from datetime import UTC, datetime
 
+from app.store.audit_helpers import GENESIS_HMAC, compute_record_hmac, verify_ordered_rows
 from app.store.supabase.db import AsyncBridge
 
 DATA_ID_RE = re.compile(r"^dat_[0-9a-f]{16}$")
@@ -138,6 +140,22 @@ class SupabaseUserStore(_PgBase):
     def update_user(self, user_id: str, **fields) -> dict | None:
         return self._bridge.run_fn(lambda: self._update(user_id, fields))
 
+    async def _list_users(self) -> list[dict]:
+        rows = await self._run("SELECT * FROM app_user ORDER BY created_at DESC", {})
+        return [self._to_user(r) for r in rows]
+
+    async def _delete_user(self, user_id: str) -> bool:
+        rows = await self._run(
+            "DELETE FROM app_user WHERE user_id = :u RETURNING user_id", {"u": user_id}
+        )
+        return bool(rows)
+
+    def list_users(self) -> list[dict]:
+        return self._bridge.run_fn(self._list_users)
+
+    def delete_user(self, user_id: str) -> bool:
+        return self._bridge.run_fn(lambda: self._delete_user(user_id))
+
 
 class SupabaseKeyStore(_PgBase):
     """Opaque wrapped-key blobs only (ADR-002 Option A)."""
@@ -211,6 +229,13 @@ class SupabaseKeyStore(_PgBase):
 
     def get_recovery_confirmed_at(self, user_id: str) -> str | None:
         return self._bridge.run_fn(lambda: self._get_confirmed(user_id))
+
+    async def _delete_user_keys(self, user_id: str) -> None:
+        for tbl in ("kek_blob", "recovery_blob", "recovery_confirmation"):
+            await self._run(f"DELETE FROM {tbl} WHERE user_id = :u", {"u": user_id})  # noqa: S608
+
+    def delete_user_keys(self, user_id: str) -> None:
+        self._bridge.run_fn(lambda: self._delete_user_keys(user_id))
 
 
 class SupabaseKVStore(_PgBase):
@@ -546,10 +571,275 @@ class SupabaseShareStore(_PgBase):
     def increment_access(self, share_id: str) -> None:
         self._bridge.run_fn(lambda: self._increment_access(share_id))
 
+    async def _delete_owned(self, owner_id: str) -> int:
+        rows = await self._run("SELECT share_id FROM share WHERE owner_id = :o", {"o": owner_id})
+        sids = [r._mapping["share_id"] for r in rows]  # noqa: SLF001
+        for sid in sids:
+            await self._run("DELETE FROM share_item WHERE share_id = :s", {"s": sid})
+            await self._run("DELETE FROM share WHERE share_id = :s", {"s": sid})
+        return len(sids)
+
+    def delete_owned(self, owner_id: str) -> int:
+        return self._bridge.run_fn(lambda: self._delete_owned(owner_id))
+
+
+class SupabaseAuditStore(_PgBase):
+    """Hash-chained audit_trail + security_alert tables."""
+
+    def __init__(self, bridge: AsyncBridge, run) -> None:
+        super().__init__(bridge)
+        self._run = run
+        self._seq_lock = threading.Lock()
+
+    async def _get_or_create_subject(self, user_id: str) -> str:
+        rows = await self._run(
+            "SELECT subject_ref FROM audit_subject WHERE user_id = :u", {"u": user_id}
+        )
+        if rows:
+            return rows[0]._mapping["subject_ref"]  # noqa: SLF001
+        ref = f"sub_{secrets.token_hex(8)}"
+        await self._run(
+            "INSERT INTO audit_subject (user_id, subject_ref) VALUES (:u, :r)",
+            {"u": user_id, "r": ref},
+        )
+        return ref
+
+    async def _get_subject(self, user_id: str) -> str | None:
+        rows = await self._run(
+            "SELECT subject_ref FROM audit_subject WHERE user_id = :u", {"u": user_id}
+        )
+        return rows[0]._mapping["subject_ref"] if rows else None  # noqa: SLF001
+
+    async def _delete_subject(self, user_id: str) -> None:
+        await self._run("DELETE FROM audit_subject WHERE user_id = :u", {"u": user_id})
+
+    async def _append(
+        self,
+        subject_ref: str,
+        action: str,
+        resource: str,
+        at: str,
+        ip_hash: str | None,
+        payload_str: str,
+        hmac_key: bytes,
+    ) -> dict:
+        rows = await self._run(
+            "SELECT seq, hmac FROM audit_trail ORDER BY seq DESC LIMIT 1", {}
+        )
+        if rows:
+            seq = int(rows[0]._mapping["seq"]) + 1  # noqa: SLF001
+            prev_hmac = rows[0]._mapping["hmac"]  # noqa: SLF001
+        else:
+            seq = 1
+            prev_hmac = GENESIS_HMAC
+        rec_hmac = compute_record_hmac(
+            hmac_key=hmac_key,
+            seq=seq,
+            subject_ref=subject_ref,
+            action=action,
+            resource=resource,
+            at=at,
+            ip_hash=ip_hash,
+            prev_hmac=prev_hmac,
+            payload=payload_str,
+        )
+        audit_id = f"aud_{secrets.token_hex(8)}"
+        row = {
+            "seq": seq,
+            "audit_id": audit_id,
+            "subject_ref": subject_ref,
+            "action": action,
+            "resource": resource,
+            "at": at,
+            "ip_hash": ip_hash,
+            "payload": payload_str,
+            "prev_hmac": prev_hmac,
+            "hmac": rec_hmac,
+        }
+        await self._run(
+            "INSERT INTO audit_trail "
+            "(seq, audit_id, subject_ref, action, resource, at, ip_hash, payload, prev_hmac, hmac) "
+            "VALUES (:seq, :audit_id, :subject_ref, :action, :resource, :at, "
+            ":ip_hash, :payload, :prev_hmac, :hmac)",
+            row,
+        )
+        return row
+
+    async def _list_events(
+        self, subject_ref: str | None, action: str | None, resource: str | None, limit: int
+    ) -> list[dict]:
+        where: list[str] = []
+        params: dict = {"lim": limit}
+        if subject_ref is not None:
+            where.append("subject_ref = :s")
+            params["s"] = subject_ref
+        if action is not None:
+            where.append("action = :a")
+            params["a"] = action
+        if resource is not None:
+            where.append("resource LIKE :r")
+            params["r"] = f"%{resource}%"
+        clause = f"WHERE {' AND '.join(where)} " if where else ""
+        rows = await self._run(
+            f"SELECT * FROM audit_trail {clause}ORDER BY seq DESC LIMIT :lim",  # noqa: S608
+            params,
+        )
+        return [dict(r._mapping) for r in rows]  # noqa: SLF001
+
+    async def _get_event(self, audit_id: str, subject_ref: str | None) -> dict | None:
+        rows = await self._run("SELECT * FROM audit_trail WHERE audit_id = :a", {"a": audit_id})
+        if not rows:
+            return None
+        row = dict(rows[0]._mapping)  # noqa: SLF001
+        if subject_ref is not None and row["subject_ref"] != subject_ref:
+            return None
+        return row
+
+    async def _verify_chain(self, hmac_key: bytes) -> dict:
+        rows = await self._run("SELECT * FROM audit_trail ORDER BY seq ASC", {})
+        return verify_ordered_rows([dict(r._mapping) for r in rows], hmac_key)  # noqa: SLF001
+
+    async def _create_alert(self, row: dict) -> dict:
+        await self._run(
+            "INSERT INTO security_alert "
+            "(alert_id, user_id, severity, alert_type, description, "
+            "status, resolution_note, created_at) "
+            "VALUES (:alert_id, :user_id, :severity, :alert_type, :description, :status, "
+            ":resolution_note, :created_at)",
+            row,
+        )
+        return row
+
+    async def _list_alerts(
+        self, user_id: str | None, severity: str | None, status: str | None
+    ) -> list[dict]:
+        where: list[str] = []
+        params: dict = {}
+        if user_id is not None:
+            where.append("user_id = :u")
+            params["u"] = user_id
+        if severity is not None:
+            where.append("severity = :sev")
+            params["sev"] = severity
+        if status is not None:
+            where.append("status = :st")
+            params["st"] = status
+        clause = f"WHERE {' AND '.join(where)} " if where else ""
+        rows = await self._run(
+            f"SELECT * FROM security_alert {clause}ORDER BY created_at DESC",  # noqa: S608
+            params,
+        )
+        return [dict(r._mapping) for r in rows]  # noqa: SLF001
+
+    async def _update_alert(
+        self, alert_id: str, user_id: str | None, status: str, resolution_note: str | None
+    ) -> dict | None:
+        where = "alert_id = :a" + (" AND user_id = :u" if user_id is not None else "")
+        params: dict = {"a": alert_id, "st": status}
+        if user_id is not None:
+            params["u"] = user_id
+        set_note = ", resolution_note = :n" if resolution_note is not None else ""
+        if resolution_note is not None:
+            params["n"] = resolution_note
+        rows = await self._run(
+            f"UPDATE security_alert SET status = :st{set_note} WHERE {where} RETURNING *",  # noqa: S608
+            params,
+        )
+        return dict(rows[0]._mapping) if rows else None  # noqa: SLF001
+
+    def get_or_create_subject_ref(self, user_id: str) -> str:
+        return self._bridge.run_fn(lambda: self._get_or_create_subject(user_id))
+
+    def get_subject_ref(self, user_id: str) -> str | None:
+        return self._bridge.run_fn(lambda: self._get_subject(user_id))
+
+    def delete_subject_ref(self, user_id: str) -> None:
+        self._bridge.run_fn(lambda: self._delete_subject(user_id))
+
+    def append_event(
+        self,
+        *,
+        subject_ref: str,
+        action: str,
+        resource: str,
+        at: str,
+        ip_hash: str | None,
+        payload: dict | None,
+        hmac_key: bytes,
+    ) -> dict:
+        payload_str = json.dumps(payload or {}, sort_keys=True, separators=(",", ":"))
+        with self._seq_lock:
+            return self._bridge.run_fn(
+                lambda: self._append(
+                    subject_ref, action, resource, at, ip_hash, payload_str, hmac_key
+                )
+            )
+
+    def list_events(
+        self,
+        *,
+        subject_ref: str | None = None,
+        action: str | None = None,
+        resource: str | None = None,
+        limit: int = 200,
+    ) -> list[dict]:
+        return self._bridge.run_fn(
+            lambda: self._list_events(subject_ref, action, resource, limit)
+        )
+
+    def get_event(self, audit_id: str, *, subject_ref: str | None = None) -> dict | None:
+        return self._bridge.run_fn(lambda: self._get_event(audit_id, subject_ref))
+
+    def verify_chain(self, hmac_key: bytes) -> dict:
+        return self._bridge.run_fn(lambda: self._verify_chain(hmac_key))
+
+    def create_alert(
+        self,
+        *,
+        user_id: str | None,
+        severity: str,
+        alert_type: str,
+        description: str,
+        created_at: str,
+    ) -> dict:
+        row = {
+            "alert_id": f"alt_{secrets.token_hex(8)}",
+            "user_id": user_id,
+            "severity": severity,
+            "alert_type": alert_type,
+            "description": description,
+            "status": "open",
+            "resolution_note": None,
+            "created_at": created_at,
+        }
+        return self._bridge.run_fn(lambda: self._create_alert(row))
+
+    def list_alerts(
+        self,
+        *,
+        user_id: str | None = None,
+        severity: str | None = None,
+        status: str | None = None,
+    ) -> list[dict]:
+        return self._bridge.run_fn(lambda: self._list_alerts(user_id, severity, status))
+
+    def update_alert(
+        self,
+        alert_id: str,
+        *,
+        user_id: str | None,
+        status: str,
+        resolution_note: str | None = None,
+    ) -> dict | None:
+        return self._bridge.run_fn(
+            lambda: self._update_alert(alert_id, user_id, status, resolution_note)
+        )
+
 
 __all__ = [
     "DATA_ID_RE",
     "SHARE_ID_RE",
+    "SupabaseAuditStore",
     "SupabaseFileRegistry",
     "SupabaseKeyStore",
     "SupabaseKVStore",

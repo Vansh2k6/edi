@@ -20,6 +20,7 @@ from app.core import config
 from app.core.envelope import envelope
 from app.core.errors import ApiError
 from app.core.ratelimit import limiter
+from app.services.audit import emit_audit
 from app.services.risk import rescan_user_files, score_rule
 from app.store.container import DATA_ID_RE, blobs, files, keys
 
@@ -138,6 +139,7 @@ async def upload(
         blobs.delete(object_key)
         code = "ALREADY_EXISTS" if "duplicate data_id" in str(e) else "VALIDATION_ERROR"
         raise ApiError(code, str(e)) from e
+    emit_audit(user_id, "vault.upload", data_id, request=request)
     return envelope(
         {
             "data_id": record["data_id"],
@@ -216,6 +218,7 @@ def download(data_id: str, request: Request, user_id: str = Depends(require_user
     blob = blobs.get(f["object_key"])
     if blob is None:
         raise ApiError("NOT_FOUND", "Blob missing")
+    emit_audit(user_id, "vault.download", data_id, request=request)
     return envelope(
         {
             "data_id": f["data_id"],
@@ -233,13 +236,13 @@ def download(data_id: str, request: Request, user_id: str = Depends(require_user
 
 
 @router.delete("/files/{data_id}")
-def delete_file(data_id: str, user_id: str = Depends(require_user)):
+def delete_file(data_id: str, request: Request, user_id: str = Depends(require_user)):
     f = files.get_owned(data_id, user_id)
     if not f:
         raise ApiError("NOT_FOUND", "File not found")
     blobs.delete(f["object_key"])
     files.delete(data_id)
-    # Audit stub retained at Phase 5; DEK row dies with the record (crypto-shred basis).
+    emit_audit(user_id, "vault.delete", data_id, request=request)
     return envelope({"deleted": True})
 
 
@@ -286,6 +289,7 @@ def stats(user_id: str = Depends(require_user)):
 def override_classification(
     data_id: str,
     body: ClassifyOverrideIn,
+    request: Request,
     user_id: str = Depends(require_user),
 ):
     f = files.get_owned(data_id, user_id)
@@ -300,4 +304,5 @@ def override_classification(
         mismatch_flag=mismatch,
     )
     rescan_user_files(user_id, data_id=data_id)
+    emit_audit(user_id, "vault.category_override", data_id, request=request)
     return envelope({"updated_classification": body.user_category, "mismatch_flag": mismatch})

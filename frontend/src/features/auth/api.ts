@@ -190,6 +190,40 @@ export function changePassword(oldPassword: string, newPassword: string) {
   });
 }
 
+export function updateProfile(input: { name?: string; mobile?: string }) {
+  return call<MeResponse>('/me', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export function changeVaultPassphrase(input: {
+  new_wrapped_kek_b64: string;
+  new_kdf_params: unknown;
+  new_salt_b64: string;
+  new_recovery_wrapped_b64: string;
+  new_recovery_iv_b64: string;
+}) {
+  return call<{ changed: boolean }>('/passphrase/change', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function regenerateBackupCodes(password: string) {
+  return call<{ backup_codes: string[] }>('/mfa/backup-codes/regenerate', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+}
+
+export function eraseAccount(password: string) {
+  return call<{ erased: boolean }>('/account/erase', {
+    method: 'POST',
+    body: JSON.stringify({ password, confirm: 'DELETE' }),
+  });
+}
+
 /** Best-effort logout: blacklist the access token's jti + clear the cookie. */
 export function logout(): Promise<void> {
   return call<{ logged_out: boolean }>('/logout', { method: 'POST' })

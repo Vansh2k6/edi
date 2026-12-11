@@ -38,6 +38,10 @@ class UserStore(Protocol):
 
     def update_user(self, user_id: str, **fields) -> dict | None: ...
 
+    def list_users(self) -> list[dict]: ...
+
+    def delete_user(self, user_id: str) -> bool: ...
+
 
 class KeyStore(Protocol):
     """Opaque wrapped-key blobs ONLY. No method here can ever see or
@@ -56,6 +60,8 @@ class KeyStore(Protocol):
     def set_recovery_confirmed(self, user_id: str, confirmed_at: str) -> None: ...
 
     def get_recovery_confirmed_at(self, user_id: str) -> str | None: ...
+
+    def delete_user_keys(self, user_id: str) -> None: ...
 
 
 class BlobStore(Protocol):
@@ -97,3 +103,67 @@ class ShareStore(Protocol):
     def get_active(self, share_id: str, proof_hex: str, now: str) -> dict | None: ...
 
     def increment_access(self, share_id: str) -> None: ...
+
+    def delete_owned(self, owner_id: str) -> int: ...
+
+
+class AuditStore(Protocol):
+    """Tamper-evident HMAC-SHA256 hash-chained audit trail & security alerts."""
+
+    def get_or_create_subject_ref(self, user_id: str) -> str: ...
+
+    def get_subject_ref(self, user_id: str) -> str | None: ...
+
+    def delete_subject_ref(self, user_id: str) -> None: ...
+
+    def append_event(
+        self,
+        *,
+        subject_ref: str,
+        action: str,
+        resource: str,
+        at: str,
+        ip_hash: str | None,
+        payload: dict | None,
+        hmac_key: bytes,
+    ) -> dict: ...
+
+    def list_events(
+        self,
+        *,
+        subject_ref: str | None = None,
+        action: str | None = None,
+        resource: str | None = None,
+        limit: int = 200,
+    ) -> list[dict]: ...
+
+    def get_event(self, audit_id: str, *, subject_ref: str | None = None) -> dict | None: ...
+
+    def verify_chain(self, hmac_key: bytes) -> dict: ...
+
+    def create_alert(
+        self,
+        *,
+        user_id: str | None,
+        severity: str,
+        alert_type: str,
+        description: str,
+        created_at: str,
+    ) -> dict: ...
+
+    def list_alerts(
+        self,
+        *,
+        user_id: str | None = None,
+        severity: str | None = None,
+        status: str | None = None,
+    ) -> list[dict]: ...
+
+    def update_alert(
+        self,
+        alert_id: str,
+        *,
+        user_id: str | None,
+        status: str,
+        resolution_note: str | None = None,
+    ) -> dict | None: ...

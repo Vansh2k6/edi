@@ -96,6 +96,35 @@ _DDL: tuple[str, ...] = (
         rewrapped_dek_b64 TEXT NOT NULL,
         PRIMARY KEY (share_id, data_id)
     )""",
+    # --- hash-chained audit trail & security alerts (Phase 5) -------------
+    """CREATE TABLE IF NOT EXISTS audit_subject (
+        user_id     TEXT PRIMARY KEY,
+        subject_ref TEXT NOT NULL UNIQUE
+    )""",
+    """CREATE TABLE IF NOT EXISTS audit_trail (
+        seq         INTEGER PRIMARY KEY,
+        audit_id    TEXT NOT NULL UNIQUE,
+        subject_ref TEXT NOT NULL,
+        action      TEXT NOT NULL,
+        resource    TEXT NOT NULL,
+        at          TEXT NOT NULL,
+        ip_hash     TEXT,
+        payload     TEXT,
+        prev_hmac   TEXT NOT NULL,
+        hmac        TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS ix_audit_subject ON audit_trail (subject_ref)",
+    """CREATE TABLE IF NOT EXISTS security_alert (
+        alert_id        TEXT PRIMARY KEY,
+        user_id         TEXT,
+        severity        TEXT NOT NULL,
+        alert_type      TEXT NOT NULL,
+        description     TEXT NOT NULL,
+        status          TEXT NOT NULL,
+        resolution_note TEXT,
+        created_at      TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS ix_alert_user ON security_alert (user_id)",
 )
 
 

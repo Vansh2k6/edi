@@ -1405,18 +1405,19 @@ The frontend mirrors the five names in `features/vault/categories.ts` and adds a
 | `/login` | `features/auth/Login` | ✅ Credentials → TOTP/backup → passphrase unlock |
 | `/signup` | `features/auth/Signup` | ✅ Six-step ceremony |
 | `/vault` | `features/dashboard/DashboardPage` | ✅ Live stats + recent files + one-time overlay |
-| `/vault/files` | `features/vault/FilesPage` | ✅ Live list, upload modal, download |
+| `/vault/files` | `features/vault/FilesPage` | ✅ Live list, upload modal, download, share |
+| `/vault/files/:dataId` | `features/vault/FileDetailPage` | ✅ Metadata, category override, risk card, download/share/delete |
 | `/sharing` | `features/sharing/SharingPage` | ✅ Link Shares + App Consent tab |
 | `/share/:shareId` | `features/sharing/RecipientSharePage` | ✅ Public bare recipient decrypt page |
 | `/consent` | Redirect → `/sharing` | — Standalone page removed; lives under Sharing |
-| `/risk` | `features/risk/RiskPage` | 🟡 Phase 6 (rule engine + `/api/v1/risk/*` + demo FL dual-mode preview) |
-| `/audit` | Placeholder | 🟡 Phase 5 |
-| `/alerts` | Placeholder | 🟡 Phase 5 |
-| `/settings` | Placeholder | 🟡 |
-| `/admin` | Placeholder | 🟡 |
-| `/admin/users` | Placeholder | 🟡 (added with the sidebar fix) |
-| `/admin/fl` | Placeholder | 🟡 |
-| `/admin/audit` | Placeholder | 🟡 |
+| `/risk` | `features/risk/RiskPage` | ✅ Rule engine + `/api/v1/risk/*` + demo FL dual-mode preview |
+| `/audit` | `features/audit/AuditPage` | ✅ HMAC-SHA256 hash-chained audit trail + proof inspector |
+| `/alerts` | `features/audit/AlertsPage` | ✅ Security alerts + severity/status filters + acknowledge |
+| `/settings` | `features/settings/SettingsPage` | ✅ Profile, login password, backup codes, passphrase re-wrap, erasure |
+| `/admin` | `features/admin/AdminOverviewPage` | ✅ Metadata-only stats & alert triage (`require_admin`) |
+| `/admin/users` | `features/admin/AdminUsersPage` | ✅ Metadata-only user directory & suspend/activate |
+| `/admin/fl` | `features/fl/admin/AdminConsole` | 🟡 FL track (separate agent) |
+| `/admin/audit` | `features/admin/AdminAuditPage` | ✅ System audit trail, integrity check, CSV export |
 | `*` | Placeholder "Not Found" | — |
 
 `RequireSignedOut` bounces a signed-in user away from `/login` and `/signup` to `/vault`. `AppShell` renders auth pages **fully bare** (no sidebar/topbar) and redirects every other route to `/login` when signed out.

@@ -24,6 +24,7 @@ from app.core import config
 from app.core.envelope import envelope
 from app.core.errors import ApiError
 from app.core.ratelimit import limiter
+from app.services.audit import emit_audit
 from app.services.risk import (
     DEMO_FL_MODEL,
     assess_file_record,
@@ -164,6 +165,7 @@ def rescan_risk(
         if not rec or rec.get("status") != "active":
             raise ApiError("NOT_FOUND", "File not found")
     rescanned = rescan_user_files(user_id, data_id=body.data_id)
+    emit_audit(user_id, "risk.rescan", body.data_id or "vault", request=request)
     return envelope(
         {
             "job_id": f"rsk_{secrets.token_hex(8)}",

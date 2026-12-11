@@ -314,3 +314,46 @@ class TestShares:
         assert bundle.shares.revoke("shr_0123456789abcdef", other, "2026-12-11T00:00:00+00:00") is False
         assert bundle.shares.revoke("shr_0123456789abcdef", owner, "2026-12-11T00:00:00+00:00") is True
         assert bundle.shares.get_active("shr_0123456789abcdef", proof, now) is None
+
+
+class TestAuditAndAlerts:
+    def test_audit_chain_and_alerts_roundtrip(self, bundle):
+        u = bundle.users.create_user(email="aud@example.com", name="Aud")
+        uid = u["user_id"]
+        sub = bundle.audit.get_or_create_subject_ref(uid)
+        assert bundle.audit.get_subject_ref(uid) == sub
+        key = b"test-audit-hmac-key"
+        r1 = bundle.audit.append_event(
+            subject_ref=sub,
+            action="vault.upload",
+            resource="dat_01",
+            at="2026-12-11T00:00:00+00:00",
+            ip_hash="abc",
+            payload={"k": "v"},
+            hmac_key=key,
+        )
+        r2 = bundle.audit.append_event(
+            subject_ref=sub,
+            action="vault.download",
+            resource="dat_01",
+            at="2026-12-11T00:01:00+00:00",
+            ip_hash="abc",
+            payload=None,
+            hmac_key=key,
+        )
+        assert r1["seq"] == 1 and r2["seq"] == 2
+        assert r2["prev_hmac"] == r1["hmac"]
+        assert bundle.audit.verify_chain(key) == {"chain_valid": True, "checked": 2, "broken_at": None}
+
+        alt = bundle.audit.create_alert(
+            user_id=uid,
+            severity="high",
+            alert_type="login_lockout",
+            description="Locked",
+            created_at="2026-12-11T00:02:00+00:00",
+        )
+        assert len(bundle.audit.list_alerts(user_id=uid)) == 1
+        updated = bundle.audit.update_alert(
+            alt["alert_id"], user_id=uid, status="acknowledged", resolution_note="ok"
+        )
+        assert updated["status"] == "acknowledged"

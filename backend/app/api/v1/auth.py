@@ -23,13 +23,16 @@ from app.api.deps import extract_claims, require_onboarding, require_user
 from app.api.schemas import (
     ChangePasswordIn,
     ConfirmRecoveryIn,
+    EraseAccountIn,
     LoginIn,
     LoginMfaIn,
     MfaVerifyEnrollIn,
     RecoverVaultIn,
+    RegenerateBackupCodesIn,
     RegisterIn,
     RegisterKekIn,
     RegisterRecoveryIn,
+    UpdateProfileIn,
     VerifyOtpIn,
 )
 from app.core import config
@@ -44,8 +47,9 @@ from app.core.security import (
     issue_onboarding_token,
     verify_password,
 )
+from app.services.audit import emit_alert, emit_audit
 from app.store import kv_defaults
-from app.store.container import keys, kv, users
+from app.store.container import audit, blobs, files, keys, kv, shares, users
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -136,6 +140,7 @@ def register(body: RegisterIn, request: Request):
         )
     otp = generate_otp()
     kv.set(kv_defaults.otp_key(user["email"]), otp, ttl_s=config.OTP_TTL_SECONDS)
+    emit_audit(user["user_id"], "auth.register", user["user_id"], request=request)
     # dev_otp: removed when SMTP/MailHog lands (see module docstring)
     return envelope({"user_id": user["user_id"], "message": "OTP sent", "dev_otp": otp}, 201)
 
@@ -281,8 +286,17 @@ def login(body: LoginIn, request: Request):
     user = users.get_user_by_email(email)
     if not user or not verify_password(body.password, user.get("password_hash", "")):
         fails = kv.incr(kv_defaults.login_fail_key(email), ttl_s=config.LOGIN_LOCKOUT_SECONDS)
+        if user:
+            emit_audit(user["user_id"], "auth.login_failed", user["user_id"], request=request)
         if fails >= config.LOGIN_LOCKOUT_THRESHOLD:
             kv.set(kv_defaults.lockout_key(email), "1", ttl_s=config.LOGIN_LOCKOUT_SECONDS)
+            if user:
+                emit_alert(
+                    user["user_id"],
+                    "high",
+                    "login_lockout",
+                    "Account temporarily locked after repeated failed login attempts.",
+                )
             raise ApiError("FORBIDDEN", "Account locked after repeated failures")
         raise ApiError("TOKEN_INVALID", "Invalid credentials")
 
@@ -369,6 +383,7 @@ def login_mfa(body: LoginMfaIn, request: Request, response: Response):
         max_age=int(config.REFRESH_TTL.total_seconds()),
         path="/api/v1/auth",
     )
+    emit_audit(uid, "auth.login", uid, request=request)
     return envelope(
         {
             "access_token": access,
@@ -422,6 +437,7 @@ def logout(request: Request, response: Response, claims: dict = Depends(extract_
         h = hashlib.sha256(raw.encode()).hexdigest()
         kv.pop(kv_defaults.refresh_key(h))
     response.delete_cookie(REFRESH_COOKIE, path="/api/v1/auth")
+    emit_audit(claims.get("sub"), "auth.logout", claims.get("sub", "unknown"), request=request)
     return envelope({"logged_out": True})
 
 
@@ -448,10 +464,114 @@ def me(user_id: str = Depends(require_user)):
     )
 
 
+@router.patch("/me")
+def update_me(
+    body: UpdateProfileIn,
+    request: Request,
+    user_id: str = Depends(require_user),
+):
+    user = users.get_user(user_id)
+    if not user:
+        raise ApiError("NOT_FOUND", "User not found")
+    updates: dict = {}
+    if body.name is not None:
+        updates["name"] = body.name
+    if body.mobile is not None:
+        updates["mobile"] = body.mobile
+    updated = users.update_user(user_id, **updates) if updates else user
+    if updates:
+        emit_audit(user_id, "auth.profile_update", user_id, request=request)
+    return envelope(
+        {
+            "user_id": user_id,
+            "email": updated["email"] if updated else user["email"],
+            "name": updated.get("name") if updated else user.get("name"),
+            "mobile": updated.get("mobile") if updated else user.get("mobile"),
+            "role": user.get("role", "user"),
+            "mfa_status": user.get("mfa_status"),
+            "onboarding_complete": onboarding_complete(user_id),
+        }
+    )
+
+
 @router.post("/password/change")
-def change_password(body: ChangePasswordIn, user_id: str = Depends(require_user)):
+def change_password(
+    body: ChangePasswordIn,
+    request: Request,
+    user_id: str = Depends(require_user),
+):
     user = users.get_user(user_id)
     if not user or not verify_password(body.old_password, user.get("password_hash", "")):
         raise ApiError("TOKEN_INVALID", "Old password incorrect")
     users.update_user(user_id, password_hash=hash_password(body.new_password))
+    emit_audit(user_id, "auth.password_change", user_id, request=request)
     return envelope({"changed": True})
+
+
+@router.post("/passphrase/change")
+def change_passphrase(
+    body: RecoverVaultIn,
+    request: Request,
+    user_id: str = Depends(require_user),
+):
+    """Re-wrap KEK under a new passphrase & Recovery Key (client-side only)."""
+    keys.set_kek_blob(user_id, body.new_wrapped_kek_b64, body.new_kdf_params, body.new_salt_b64)
+    keys.set_recovery_blob(user_id, body.new_recovery_wrapped_b64, body.new_recovery_iv_b64)
+    keys.set_recovery_confirmed(user_id, datetime.now(UTC).isoformat())
+    emit_audit(user_id, "auth.passphrase_change", user_id, request=request)
+    return envelope({"changed": True})
+
+
+@router.post("/mfa/backup-codes/regenerate")
+def regenerate_backup_codes(
+    body: RegenerateBackupCodesIn,
+    request: Request,
+    user_id: str = Depends(require_user),
+):
+    user = users.get_user(user_id)
+    if not user or not verify_password(body.password, user.get("password_hash", "")):
+        raise ApiError("TOKEN_INVALID", "Password incorrect")
+    codes = _generate_backup_codes()
+    users.update_user(user_id, backup_code_hashes=_backup_code_hashes(codes))
+    emit_audit(user_id, "auth.backup_codes_regenerated", user_id, request=request)
+    return envelope({"backup_codes": codes})
+
+
+@router.post("/account/erase")
+def erase_account(
+    body: EraseAccountIn,
+    request: Request,
+    response: Response,
+    claims: dict = Depends(extract_claims),
+):
+    """Best-effort crypto-shredding erasure (ADR-012, Phase 8 T8.5)."""
+    user_id = claims["sub"]
+    if claims.get("scope") != "full" or not claims.get("mfa_verified"):
+        raise ApiError("TOKEN_INVALID", "Full authenticated session required")
+    user = users.get_user(user_id)
+    if not user or not verify_password(body.password, user.get("password_hash", "")):
+        raise ApiError("TOKEN_INVALID", "Password incorrect")
+
+    # Emit final audit stub BEFORE deleting the subject_ref mapping so the
+    # hash chain remains contiguous & verifiable while disconnecting PII.
+    emit_audit(user_id, "account.erase", user_id, request=request)
+
+    for rec in files.list_owned(user_id):
+        blobs.delete(rec["object_key"])
+        files.delete(rec["data_id"])
+    shares.delete_owned(user_id)
+    keys.delete_user_keys(user_id)
+    audit.delete_subject_ref(user_id)
+    kv.pop(f"totp_active:{user_id}")
+    kv.pop(f"totp_secret:{user_id}")
+    kv.set(
+        kv_defaults.blacklist_key(claims["jti"]),
+        "1",
+        ttl_s=int(config.ACCESS_TTL.total_seconds()),
+    )
+    raw = request.cookies.get(REFRESH_COOKIE)
+    if raw:
+        kv.pop(kv_defaults.refresh_key(hashlib.sha256(raw.encode()).hexdigest()))
+    response.delete_cookie(REFRESH_COOKIE, path="/api/v1/auth")
+    users.delete_user(user_id)
+    return envelope({"erased": True})

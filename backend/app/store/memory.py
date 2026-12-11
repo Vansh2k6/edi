@@ -108,6 +108,22 @@ class MemoryUserStore(UserStore):
                 return dict(u)
             return None
 
+    def list_users(self) -> list[dict]:
+        with self._lock:
+            out = [dict(u) for u in self.users.values()]
+        out.sort(key=lambda u: u.get("created_at") or "", reverse=True)
+        return out
+
+    def delete_user(self, user_id: str) -> bool:
+        with self._lock:
+            u = self.users.pop(user_id, None)
+            if not u:
+                return False
+            email = (u.get("email") or "").lower()
+            if email:
+                self._by_email.pop(email, None)
+            return True
+
 
 class MemoryKeyStore(KeyStore):
     """Holds opaque wrapped-key blobs only (ADR-002 Option A)."""
@@ -149,6 +165,12 @@ class MemoryKeyStore(KeyStore):
 
     def get_recovery_confirmed_at(self, user_id: str) -> str | None:
         return self._recovery_confirmed.get(user_id)
+
+    def delete_user_keys(self, user_id: str) -> None:
+        with self._lock:
+            self._keks.pop(user_id, None)
+            self._recovery.pop(user_id, None)
+            self._recovery_confirmed.pop(user_id, None)
 
 
 class MemoryBlobStore(BlobStore):

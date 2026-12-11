@@ -5,6 +5,8 @@ token subject (invariant I7).
 """
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 FORBID_EXTRA = ConfigDict(extra="forbid")
@@ -88,3 +90,23 @@ class ChangePasswordIn(BaseModel):
 
     old_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=12, max_length=128)
+
+
+class UpdateProfileIn(BaseModel):
+    model_config = FORBID_EXTRA
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    mobile: str | None = Field(default=None, max_length=20)
+
+
+class RegenerateBackupCodesIn(BaseModel):
+    model_config = FORBID_EXTRA
+
+    password: str = Field(min_length=1, max_length=128)
+
+
+class EraseAccountIn(BaseModel):
+    model_config = FORBID_EXTRA
+
+    password: str = Field(min_length=1, max_length=128)
+    confirm: Literal["DELETE"]

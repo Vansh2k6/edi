@@ -59,6 +59,7 @@ VAULT_SERVE_SPA = _env_bool("VAULT_SERVE_SPA", False)
 # Dev-only default; ≥32 bytes for HMAC-SHA256 (PyJWT recommendation). Set
 # VAULT_JWT_SECRET in any shared environment.
 JWT_SECRET = os.environ.get("VAULT_JWT_SECRET", "dev-only-insecure-secret-0123456789abcdef")
+AUDIT_HMAC_KEY = os.environ.get("VAULT_AUDIT_HMAC_KEY", f"audit-{JWT_SECRET}").encode("utf-8")
 JWT_ISSUER = "privacy-vault"
 ACCESS_TTL = timedelta(minutes=15)
 ONBOARDING_TTL = timedelta(minutes=30)

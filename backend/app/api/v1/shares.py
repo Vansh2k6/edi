@@ -25,6 +25,7 @@ from app.core import config
 from app.core.envelope import envelope
 from app.core.errors import ApiError
 from app.core.ratelimit import limiter
+from app.services.audit import emit_audit
 from app.services.risk import rescan_user_files
 from app.store.container import SHARE_ID_RE, blobs, files
 from app.store.container import shares as share_store
@@ -135,6 +136,7 @@ def create_share(
 
     for it in body.items:
         rescan_user_files(user_id, data_id=it.data_id)
+    emit_audit(user_id, "share.create", share["share_id"], request=request)
     return envelope(_owner_view(share, now), 201)
 
 
@@ -167,6 +169,7 @@ def revoke_share(share_id: str, request: Request, user_id: str = Depends(require
         share_store.revoke(share_id, user_id, revoked_at)
         for it in share.get("items", []):
             rescan_user_files(user_id, data_id=it["data_id"])
+        emit_audit(user_id, "share.revoke", share_id, request=request)
     return envelope({"share_id": share_id, "revoked": True, "revoked_at": revoked_at})
 
 
@@ -228,6 +231,7 @@ def public_download(share_id: str, data_id: str, request: Request):
         raise _link_not_found()
 
     share_store.increment_access(share_id)
+    emit_audit(share["owner_id"], "share.access", share_id, request=request)
     return envelope(
         {
             "data_id": record["data_id"],

@@ -15,7 +15,8 @@ import os
 import re
 import threading
 
-from app.store.base import BlobStore, KeyStore, KVStore, UserStore
+from app.store.audit_helpers import GENESIS_HMAC, compute_record_hmac, verify_ordered_rows
+from app.store.base import AuditStore, BlobStore, KeyStore, KVStore, UserStore
 from app.store.memory import MemoryBlobStore, MemoryKeyStore, MemoryKV, MemoryUserStore
 
 DATA_ID_RE = re.compile(r"^dat_[0-9a-f]{16}$")
@@ -188,6 +189,181 @@ class ShareRegistry:
             if s:
                 s["access_count"] += 1
 
+    def delete_owned(self, owner_id: str) -> int:
+        with self._lock:
+            sids = [sid for sid, s in self._shares.items() if s["owner_id"] == owner_id]
+            for sid in sids:
+                self._shares.pop(sid, None)
+                self._items.pop(sid, None)
+            return len(sids)
+
+
+class MemoryAuditStore(AuditStore):
+    """Hash-chained audit trail + security alerts (memory implementation)."""
+
+    def __init__(self) -> None:
+        self._subjects: dict[str, str] = {}
+        self._events: list[dict] = []
+        self._alerts: dict[str, dict] = {}
+        self._lock = threading.Lock()
+
+    def get_or_create_subject_ref(self, user_id: str) -> str:
+        import secrets
+
+        with self._lock:
+            ref = self._subjects.get(user_id)
+            if not ref:
+                ref = f"sub_{secrets.token_hex(8)}"
+                self._subjects[user_id] = ref
+            return ref
+
+    def get_subject_ref(self, user_id: str) -> str | None:
+        with self._lock:
+            return self._subjects.get(user_id)
+
+    def delete_subject_ref(self, user_id: str) -> None:
+        with self._lock:
+            self._subjects.pop(user_id, None)
+
+    def append_event(
+        self,
+        *,
+        subject_ref: str,
+        action: str,
+        resource: str,
+        at: str,
+        ip_hash: str | None,
+        payload: dict | None,
+        hmac_key: bytes,
+    ) -> dict:
+        import json
+        import secrets
+
+        payload_str = json.dumps(payload or {}, sort_keys=True, separators=(",", ":"))
+        with self._lock:
+            seq = len(self._events) + 1
+            prev_hmac = self._events[-1]["hmac"] if self._events else GENESIS_HMAC
+            rec_hmac = compute_record_hmac(
+                hmac_key=hmac_key,
+                seq=seq,
+                subject_ref=subject_ref,
+                action=action,
+                resource=resource,
+                at=at,
+                ip_hash=ip_hash,
+                prev_hmac=prev_hmac,
+                payload=payload_str,
+            )
+            row = {
+                "seq": seq,
+                "audit_id": f"aud_{secrets.token_hex(8)}",
+                "subject_ref": subject_ref,
+                "action": action,
+                "resource": resource,
+                "at": at,
+                "ip_hash": ip_hash,
+                "payload": payload_str,
+                "prev_hmac": prev_hmac,
+                "hmac": rec_hmac,
+            }
+            self._events.append(row)
+            return dict(row)
+
+    def list_events(
+        self,
+        *,
+        subject_ref: str | None = None,
+        action: str | None = None,
+        resource: str | None = None,
+        limit: int = 200,
+    ) -> list[dict]:
+        with self._lock:
+            rows = [
+                dict(r)
+                for r in reversed(self._events)
+                if (subject_ref is None or r["subject_ref"] == subject_ref)
+                and (action is None or r["action"] == action)
+                and (resource is None or resource in r["resource"])
+            ]
+        return rows[:limit]
+
+    def get_event(self, audit_id: str, *, subject_ref: str | None = None) -> dict | None:
+        with self._lock:
+            for r in self._events:
+                if r["audit_id"] == audit_id:
+                    if subject_ref is not None and r["subject_ref"] != subject_ref:
+                        return None
+                    return dict(r)
+        return None
+
+    def verify_chain(self, hmac_key: bytes) -> dict:
+        with self._lock:
+            snapshot = [dict(r) for r in self._events]
+        return verify_ordered_rows(snapshot, hmac_key)
+
+    def create_alert(
+        self,
+        *,
+        user_id: str | None,
+        severity: str,
+        alert_type: str,
+        description: str,
+        created_at: str,
+    ) -> dict:
+        import secrets
+
+        aid = f"alt_{secrets.token_hex(8)}"
+        row = {
+            "alert_id": aid,
+            "user_id": user_id,
+            "severity": severity,
+            "alert_type": alert_type,
+            "description": description,
+            "status": "open",
+            "resolution_note": None,
+            "created_at": created_at,
+        }
+        with self._lock:
+            self._alerts[aid] = row
+        return dict(row)
+
+    def list_alerts(
+        self,
+        *,
+        user_id: str | None = None,
+        severity: str | None = None,
+        status: str | None = None,
+    ) -> list[dict]:
+        with self._lock:
+            rows = [
+                dict(a)
+                for a in self._alerts.values()
+                if (user_id is None or a.get("user_id") == user_id)
+                and (severity is None or a.get("severity") == severity)
+                and (status is None or a.get("status") == status)
+            ]
+        rows.sort(key=lambda a: a["created_at"], reverse=True)
+        return rows
+
+    def update_alert(
+        self,
+        alert_id: str,
+        *,
+        user_id: str | None,
+        status: str,
+        resolution_note: str | None = None,
+    ) -> dict | None:
+        with self._lock:
+            a = self._alerts.get(alert_id)
+            if not a:
+                return None
+            if user_id is not None and a.get("user_id") != user_id:
+                return None
+            a["status"] = status
+            if resolution_note is not None:
+                a["resolution_note"] = resolution_note
+            return dict(a)
+
 
 def _now() -> str:
     from datetime import UTC, datetime
@@ -204,7 +380,8 @@ if _DB_BACKEND == "supabase":
     users: UserStore
     keys: KeyStore
     kv: KVStore
-    users, keys, kv, files, shares = build_supabase_stores()  # type: ignore[assignment]
+    audit: AuditStore
+    users, keys, kv, files, shares, audit = build_supabase_stores()  # type: ignore[assignment]
     blobs: BlobStore = build_blob_store()
 else:
     kv: KVStore = MemoryKV()
@@ -213,3 +390,4 @@ else:
     blobs: BlobStore = MemoryBlobStore()
     files = FileRegistry()
     shares = ShareRegistry()
+    audit: AuditStore = MemoryAuditStore()

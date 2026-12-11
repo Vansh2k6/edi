@@ -9,6 +9,7 @@
  *  '(locked)' names instead of failing the page.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 
 import MetricCard from '../../components/MetricCard';
 import RiskChip from '../../components/RiskChip';
@@ -40,6 +41,7 @@ function formatDate(isoStr: string): string {
 
 export function DashboardPage() {
   const { unlocked } = useLiveSession();
+  const inRouter = useInRouterContext();
   const [stats, setStats] = useState<VaultStats | null>(null);
   const [recent, setRecent] = useState<DecryptedFileRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +116,7 @@ export function DashboardPage() {
         <MetricCard
           label="Overall risk"
           value={stats?.overall_risk ?? 0}
-          hint="Provisional score — rule engine lands in Phase 6"
+          hint="Max across active files · see Risk page"
         />
       </div>
 
@@ -149,7 +151,18 @@ export function DashboardPage() {
               <tbody>
                 {recent.map((f) => (
                   <tr key={String(f.data_id)}>
-                    <td className="file-name">{String(f.filename ?? '(locked)')}</td>
+                    <td className="file-name">
+                      {inRouter ? (
+                        <Link
+                          to={`/vault/files/${String(f.data_id)}`}
+                          style={{ textDecoration: 'underline' }}
+                        >
+                          {String(f.filename ?? '(locked)')}
+                        </Link>
+                      ) : (
+                        String(f.filename ?? '(locked)')
+                      )}
+                    </td>
                     <td>{String(f.category)}</td>
                     <td className="file-size tnum">{formatSize(Number(f.size_bytes ?? 0))}</td>
                     <td>

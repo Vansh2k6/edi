@@ -3,6 +3,7 @@
  *  choice), and download-and-verify decrypt. Empty/locked states are calm
  *  and explicit per DESIGN.md. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import { CATEGORY_RISK_TIER, type PiiCategory } from './categories';
 import { RiskChip } from '../../components/RiskChip';
 import { StatusChip } from '../../components/StatusChip';
@@ -43,6 +44,7 @@ export default function FilesPage() {
   const [shareFileId, setShareFileId] = useState<string | null>(null);
 
   const unlocked = isUnlocked();
+  const inRouter = useInRouterContext();
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -151,7 +153,15 @@ export default function FilesPage() {
             <tbody>
               {visible.map((f) => (
                 <tr key={f.data_id}>
-                  <td className="files-name">{f.filename ?? '(locked)'}</td>
+                  <td className="files-name">
+                    {inRouter ? (
+                      <Link to={`/vault/files/${f.data_id}`} style={{ textDecoration: 'underline' }}>
+                        {f.filename ?? '(locked)'}
+                      </Link>
+                    ) : (
+                      (f.filename ?? '(locked)')
+                    )}
+                  </td>
                   <td>{f.category}</td>
                   <td>
                     <RiskChip score={f.risk_score} />

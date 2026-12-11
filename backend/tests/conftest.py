@@ -22,22 +22,40 @@ def fresh_app(monkeypatch):
     monkeypatch.setenv("VAULT_BLOB_BACKEND", "memory")
     import app.api.deps as deps
     import app.api.v1 as v1
+    import app.api.v1.admin as admin
+    import app.api.v1.audit as audit_api
     import app.api.v1.auth as auth
+    import app.api.v1.fl as fl_api
     import app.api.v1.risk as risk_api
     import app.api.v1.shares as shares
     import app.api.v1.vault as vault
     import app.main as main
+    import app.services.audit as audit_svc
+    import app.services.fl.coordinator as fl_coord
+    import app.services.fl.events as fl_events
+    import app.services.fl.localnode as fl_localnode
+    import app.services.fl.session as fl_session
+    import app.services.fl.transport as fl_transport
     import app.services.risk as risk_svc
     import app.store.container as container
     from app.core.ratelimit import limiter
 
     importlib.reload(container)
     importlib.reload(deps)
+    importlib.reload(audit_svc)
     importlib.reload(risk_svc)
+    importlib.reload(fl_transport)
+    importlib.reload(fl_events)
+    importlib.reload(fl_session)
+    importlib.reload(fl_localnode)
+    importlib.reload(fl_coord)
     importlib.reload(auth)
     importlib.reload(vault)
     importlib.reload(shares)
     importlib.reload(risk_api)
+    importlib.reload(audit_api)
+    importlib.reload(admin)
+    importlib.reload(fl_api)
     importlib.reload(v1)
     importlib.reload(main)
     limiter.reset()

@@ -21,6 +21,7 @@ from app.store.base import BlobStore
 from app.store.supabase.db import AsyncBridge, build_engine
 from app.store.supabase.schema import apply_schema
 from app.store.supabase.stores import (
+    SupabaseAuditStore,
     SupabaseFileRegistry,
     SupabaseKeyStore,
     SupabaseKVStore,
@@ -122,6 +123,7 @@ class SupabaseBundle:
         self.kv = SupabaseKVStore(self.bridge, run)
         self.files = SupabaseFileRegistry(self.bridge, run)
         self.shares = SupabaseShareStore(self.bridge, run)
+        self.audit = SupabaseAuditStore(self.bridge, run)
 
     def run_sql(self, sql: str, params: dict | None = None):
         """Diagnostic/test helper: execute raw SQL on the bundle engine."""
@@ -129,7 +131,7 @@ class SupabaseBundle:
 
 
 def build_supabase_stores():
-    """Return (users, keys, kv, files, shares) wired against the Supabase Postgres."""
+    """Return (users, keys, kv, files, shares, audit) wired against Postgres."""
     url = os.environ.get("DATABASE_URL", "")
     if not url.startswith(("postgres", "postgresql")):
         raise RuntimeError(
@@ -137,7 +139,7 @@ def build_supabase_stores():
             "postgresql+asyncpg://postgres:<pw>@db.<ref>.supabase.co:5432/postgres"
         )
     bundle = SupabaseBundle(url)
-    return bundle.users, bundle.keys, bundle.kv, bundle.files, bundle.shares
+    return bundle.users, bundle.keys, bundle.kv, bundle.files, bundle.shares, bundle.audit
 
 
 def build_blob_store() -> BlobStore:

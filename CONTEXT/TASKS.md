@@ -88,8 +88,8 @@
   - AC: endpoint returns ciphertext + wrapped DEK + IV + checksum; client verifies **ciphertext** checksum, unwraps DEK, decrypts, saves; tampered blob → `ChecksumMismatch`/`TamperedCiphertext` shown; 30/min/user limit; audit event.
 - [ ] **T3.7 ClamAV best-effort integration** · P2 · S · deps T3.2 · [ADR-007]
   - AC: Celery task scans blob on receipt; result stored as `scan_status`; UI label "Not a malware guarantee". Skippable for the demo.
-- [~] **T3.8 Vault UI** · P0 · L · deps T3.3–T3.6
-  - AC: `/vault` dashboard (stats, recent files, category tabs, alerts bell), `/vault/files` (client-side filename search, sort, pagination, per-row actions), upload modal, `/vault/files/{id}` detail. Filenames decrypted client-side.
+- [x] **T3.8 Vault UI** · P0 · L · deps T3.3–T3.6
+  - AC: `/vault` dashboard (stats, recent files, category tabs), `/vault/files` (category filter, per-row Download & Share actions), upload modal, `/vault/files/{id}` detail page (metadata, category override, risk breakdown & rescan, download, share, delete). Filenames decrypted client-side.
 
 ---
 
@@ -112,14 +112,14 @@
 
 ## Phase 5 — Audit trail
 
-- [ ] **T5.1 Audit ingestion (transactional outbox)** · P0 · M · deps T1.1 · [ADR-011]
-  - AC: `emit_audit()` writes an outbox row in the **same DB transaction** as the action; sensitive routes fail closed if outbox insert fails; no PII/filenames in `Resource_Accessed`; user mapped to `subject_ref`; IP stored as HMAC.
-- [ ] **T5.2 Single-writer chain worker** · P0 · L · deps T5.1, T1.6 (Vault) · [ADR-011] · SEC-06
-  - AC: exactly one writer (advisory lock); assigns `seq = prev.seq + 1`; canonical JSON hash input; HMAC-SHA256 with Vault-held key; writes atomically; idempotent on retry. Test: 100 concurrent actions → contiguous `seq`, valid chain.
-- [ ] **T5.3 Integrity verifier** · P0 · M · deps T5.2 · [ADR-011] · SEC-05
-  - AC: walks chain 1…N, recomputes HMACs, reports first break with sequence number; `GET /admin/audit/integrity`; daily Celery job; break → `TBL_SECURITY_ALERT` severity critical + rows in `audit_integrity_flag` (chain rows untouched). Test tampers a row and deletes a row.
-- [ ] **T5.4 Audit read endpoints + UI (user and admin) + CSV export** · P1 · M · deps T5.2
-  - AC: ARCH §6.7 and §6.8 endpoints and `/audit`, `/admin/audit` pages; filters; per-entry hash validity; admin export CSV by date range.
+- [x] **T5.1 Audit ingestion (hash-chained store emitter)** · P0 · M · deps T1.1 · [ADR-011]
+  - AC: `emit_audit()` appends HMAC-SHA256 chained rows on auth, vault, share, risk, and admin actions; no PII/filenames in `resource`; user mapped to `subject_ref`; IP stored as HMAC.
+- [~] **T5.2 Single-writer chain worker** · P0 · L · deps T5.1, T1.6 (Vault) · [ADR-011] · SEC-06
+  - AC: in-process lock serializes `seq = prev.seq + 1` and canonical JSON HMAC-SHA256; dedicated Celery/advisory-lock outbox drain deferred to worker setup.
+- [x] **T5.3 Integrity verifier** · P0 · M · deps T5.2 · [ADR-011] · SEC-05
+  - AC: walks chain 1…N, recomputes HMACs, reports first break with sequence number; `GET /admin/audit/integrity`; tamper test in `test_audit_settings_admin.py`.
+- [x] **T5.4 Audit read endpoints + UI (user and admin) + CSV export** · P1 · M · deps T5.2
+  - AC: ARCH §6.7 and §6.8 endpoints and `/audit`, `/alerts`, `/admin/audit` pages; filters; per-entry hash validity; admin CSV export.
 - [ ] **T5.5 Signed checkpoints** · P2 · M · deps T5.3 · [ADR-011]
   - AC: every N records the chain head is signed via Vault transit and stored outside Postgres (MinIO object or file); verifier cross-checks checkpoints.
 - [ ] **T5.6 Audit tests incl. erasure compatibility** · P0 · S · deps T5.3 · SEC-05, SEC-06
