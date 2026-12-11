@@ -21,7 +21,7 @@ design."
 
 ## (b) Create the session, nodes join — 60 s
 
-1. On the head PC open `/admin/fl`. Sign in as admin.
+1. On the head PC sign in with the **Head PC Admin** credential (`head@vault.local` or promoted via `make_admin`) and open **FL Nodes** (`/fl/head`). Standard vault user credentials do not see the simulation or FL logs buttons.
 2. Create a session (defaults: 15 rounds). Copy the join link.
 3. Add node `bank`, node `hospital` (in-process). Open the join link on
    PC B (or phone) and pick a free profile.
@@ -35,8 +35,7 @@ same checks."
 
 1. Press Start. Point at the pop-ups: "Weights received" (in),
    "Global model sent" (out), "Aggregated" — every transfer, both ways.
-2. Open the ledger tab: every entry, direction, hash, checks. Click
-   "Verify chain".
+2. Open **FL Logs** (`/fl/logs` or the Ledger tab): every entry, direction, weights received/sent, hash, checks. Click "Verify chain".
 3. Switch to a node screen: "Receipts only. Six numbers received,
    N bytes, hash verified. No weight numbers on this screen — and the
    server never sends another device's numbers to this device. The

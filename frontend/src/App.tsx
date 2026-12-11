@@ -93,7 +93,15 @@ export default function App() {
           path="/fl/head"
           element={
             <Suspense fallback={flFallback()}>
-              <HeadConsole />
+              <HeadConsole initialTab="Network" />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/fl/logs"
+          element={
+            <Suspense fallback={flFallback()}>
+              <HeadConsole initialTab="Ledger" />
             </Suspense>
           }
         />

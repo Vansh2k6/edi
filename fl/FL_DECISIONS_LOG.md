@@ -122,3 +122,9 @@ Set `FL_ARTIFACT_KEY` for durable artifacts.
 - Result: 13/13 checks PASS. Session done in 3 rounds; ledger 18 entries, chain verifies offline; artifact HMAC verifies; audience frames 5, leaks []; PC2 node output receipts only; revoke makes join/check read invalid.
 - One-laptop smoke (`fl/fl_smoke.py`, memory stores): PASS, same numbers (mae_points 6.848387, r2 0.682681, high_risk_acc 0.805333).
 - NOT tested on a real second PC or phone. The second PC was a separate process on this machine.
+
+## Head PC Credentials & Separate FL Logs Option — 2026-12-11
+
+| # | Date | Decision | Reason | Before → After |
+|---|---|---|---|---|
+| 42 | 2026-12-11 | **Two-credential split (`VAULT_ADMIN_EMAILS` / `seed_dev_user.py`) + separate `FL Nodes` (`/fl/head`) and `FL Logs` (`/fl/logs`) nav options.** | Standard vault users use the vault normally without seeing simulation controls; only Head PC admin credentials see `FL Nodes` (simulation & node topology) and `FL Logs` (weight transfer ledger & wire frames). | single `Head` item + manual `make_admin` → two-credential config + separate `FL Nodes` & `FL Logs` items |

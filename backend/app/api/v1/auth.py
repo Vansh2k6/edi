@@ -136,6 +136,7 @@ def register(body: RegisterIn, request: Request):
         kv.pop(kv_defaults.otp_attempts_key(user["email"]))
         kv.pop(kv_defaults.lockout_key(user["email"]))
     else:
+        role = "admin" if body.email.lower() in config.ADMIN_EMAILS else "user"
         user = users.create_user(
             email=body.email.lower(),
             name=body.name,
@@ -143,6 +144,7 @@ def register(body: RegisterIn, request: Request):
             password_hash=hash_password(body.password),
             identity_status="pending",
             mfa_status="none",
+            role=role,
             created_at=datetime.now(UTC).isoformat(),
         )
     otp = generate_otp()

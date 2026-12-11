@@ -54,6 +54,12 @@ def _env_bool(name: str, default: bool = False) -> bool:
 VAULT_COOKIE_SECURE = _env_bool("VAULT_COOKIE_SECURE", False)
 # VAULT_SERVE_SPA: serve frontend/dist with an SPA fallback on the API port.
 VAULT_SERVE_SPA = _env_bool("VAULT_SERVE_SPA", False)
+# VAULT_ADMIN_EMAILS: comma-separated emails automatically granted role="admin".
+ADMIN_EMAILS: frozenset[str] = frozenset(
+    e.strip().lower()
+    for e in os.environ.get("VAULT_ADMIN_EMAILS", "").split(",")
+    if e.strip()
+)
 
 # --- JWT / auth ---
 # Dev-only default; ≥32 bytes for HMAC-SHA256 (PyJWT recommendation). Set

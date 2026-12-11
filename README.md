@@ -10,6 +10,11 @@ Windows: `scripts/run_demo.ps1` · POSIX: `scripts/run_demo.sh`
 
 Demo files: `python scripts/make_demo_files.py demo-files`
 
+## Head PC vs. Standard User Credentials
+
+- **Head PC Admin (`role=admin`):** sees **FL Nodes** (`/fl/head`) for simulation controls and **FL Logs** (`/fl/logs`) for weight transfer logs and ledger verification. Configure via `VAULT_ADMIN_EMAILS=head@vault.local`, `python -m scripts.make_admin <email>`, or seed both credentials with `cd backend && ./venv/Scripts/python.exe -m scripts.seed_dev_user`.
+- **Standard Vault User (`role=user`):** uses the encrypted vault normally without the FL simulation button or FL logs.
+
 ## Federated learning simulation
 
 Simulated — separate devices on synthetic data.

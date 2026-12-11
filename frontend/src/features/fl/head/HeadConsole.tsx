@@ -46,7 +46,7 @@ const FEATURES = [
   'has_long_expiry_share',
 ] as const;
 
-export default function HeadConsole() {
+export default function HeadConsole({ initialTab = 'Network' }: { initialTab?: Tab }) {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -90,7 +90,7 @@ export default function HeadConsole() {
       </main>
     );
   }
-  return <HeadConsoleInner ownerId={me?.user_id ?? ''} />;
+  return <HeadConsoleInner ownerId={me?.user_id ?? ''} initialTab={initialTab} />;
 }
 
 export function HeadTabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
@@ -111,11 +111,14 @@ export function HeadTabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) 
   );
 }
 
-function HeadConsoleInner({ ownerId }: { ownerId: string }) {
+function HeadConsoleInner({ ownerId, initialTab }: { ownerId: string; initialTab: Tab }) {
   const stream = useHeadStream(() => getAuth().accessToken);
   const { state, connected, error, sessionId, joinCode, audienceToken } = stream;
   const toasts = useToasts();
-  const [tab, setTab] = useState<Tab>('Network');
+  const [tab, setTab] = useState<Tab>(initialTab);
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const [revoking, setRevoking] = useState(false);
   const [artifactStatus, setArtifactStatus] = useState<string | null>(null);
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);

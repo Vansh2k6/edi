@@ -44,7 +44,7 @@ What is not proved:
 - Dark theme. Lime green marks the global model and verified items. Amber marks warnings. Red marks errors.
 - Font: Geist Sans for text, Geist Mono for numbers and hashes. Self-hosted font files ship with the build.
 - Desktop: a narrow icon rail stands on the left. Each icon also has a written label for screen readers.
-- Phone (under 720 px wide): the rail hides. A bottom tab bar shows five tabs: Home, Files, Sharing, Risk, More. An admin sees FL Lab in place of More. The bar respects the phone safe-area inset.
+- Phone (under 720 px wide): the rail hides. A bottom tab bar shows five tabs: Home, Files, Sharing, Risk, More. A Head PC admin sees **FL Nodes** (`/fl/head`) and **FL Logs** (`/fl/logs`) in the rail and bottom bar; standard vault users never see these controls. The bar respects the phone safe-area inset.
 - Tables become stacked cards on a phone. The upload box becomes a bottom sheet that slides up.
 - A soft 3D background (three.js) runs on desktop only. It is off on touch devices, on screens under 720 px, with reduced motion, and with data-saver mode. A plain gradient shows instead.
 - FL code loads on demand. The main bundle stays small and the FL pages load their own chunk. The node and audience pages never load vault crypto code. This is checked by tests.
@@ -59,28 +59,27 @@ What is not proved:
 | 4 | Dashboard | `/vault` | Signed-in user | Vault totals, file count by category, risk summary, recent files, quick actions. |
 | 5 | Files | `/vault/files` | Signed-in user | File list: name (decrypted in browser), category, size, risk badge, date. Upload button, search, category filter. On a phone: camera option (`capture="environment"`) and a warning above 15 MB. Click a file for detail. |
 | 6 | File detail | `/vault/files/:dataId` | File owner | One file: category, auto-category, mismatch flag if the user changed it, size, risk, share state, download, delete, change category. |
-| 7 | Sharing | `/sharing` | Signed-in user | Share links the user made: recipient label, expiry, permission (read/download), access count, revoke button. Create-share flow lives here. |
-| 8 | Recipient share | `/share/:shareId` | Anyone with the link | File name (decrypted in the browser), download button. The key part of the link is read from the fragment and removed from the address bar at once. No account needed. |
+| 7 | Sharing | `/sharing` | Signed-in user | Share links the user made: shared file names, recipient label, opening device name, changeable access mode (one-time vs. all-time), expiry, permission (read/download), access count, revoke button. Create-share flow lives here. |
+| 8 | Recipient share | `/share/:shareId` | Anyone with the link | File name (decrypted in the browser), device name field, access mode badge, download button. The key part of the link is read from the fragment and removed from the address bar at once. No account needed. |
 | 9 | Risk | `/risk` | Signed-in user | Per-file risk score and the five factors behind it. Vault summary: overall score, counts by level, recommendations. Rescan button. |
 | 10 | Audit | `/audit` | Signed-in user | Own audit trail: action, time, and chain status. |
 | 11 | Alerts | `/alerts` | Signed-in user | Security alerts for the account. Mark read. |
 | 12 | Settings | `/settings` | Signed-in user | Profile (name patch), password change, passphrase change, backup-code regenerate, account erase, sign out. |
-| 13 | Admin overview | `/admin` | Admin only | User count, file count, share count, alert count. |
-| 14 | Admin users | `/admin/users` | Admin only | User list with role. An admin can promote or demote a user from here. |
-| 15 | **FL console** | `/admin/fl` | Admin only | The full live FL picture. Four views: Network, Ledger, Accuracy, Wire. Detail in Section 8.6. |
-| 16 | **FL lab** | `/admin/fl/lab` | Admin only | Controls: session config, create session, add simulated nodes, add rogue nodes, start, abort, revoke codes, QR join panel, wire inspector, final artifact panel. |
-| 17 | Admin audit | `/admin/audit` | Admin only | Full audit trail, integrity check result, export. |
-| 18 | **Node page** | `/fl/node` | Anyone with a join code | Join form (code + profile picker), private-row sample, status line, receipt list and pop-ups. Decoded weight numbers never render. Bare page: no sidebar, no sign-in gate. |
-| 19 | **Audience page** | `/fl/live` | Anyone with the audience link | Round, node count, model hash, global error/R²/accuracy, federated curve. Nothing else. Bare page. |
-| 20 | KDF bench | `/dev/kdf-bench` | Developer only | Measures key-derivation time on the current device. Only in a build with `VITE_ENABLE_BENCH=1`. Off in normal builds. |
-| 21 | Not found | `*` | Anyone | "Not Found" heading. |
+| 13 | Vault Node | `/vault/learn` | Signed-in user | Opt-in browser FL node driven by own file metadata features (with explicit consent and receipts only). |
+| 14 | **FL Nodes** | `/fl/head` | Head PC Admin only | Live FL simulation controls, join code/QR, simulated/rogue node triggers, network topology, and node cards. (`/admin/fl` and `/admin/fl/lab` redirect here.) |
+| 15 | **FL Logs** | `/fl/logs` | Head PC Admin only | Dedicated transfer ledger & wire-logs view showing every weight received/sent per node and round, raw frames, and in-browser hash-chain verification. |
+| 16 | Admin APIs | `/api/v1/admin/*` | Head PC Admin only | Headless admin REST endpoints (stats, users, audit integrity); the legacy `/admin`, `/admin/users`, `/admin/audit` UI routes are retired (FL-D36). |
+| 17 | **Node page** | `/fl/node` | Anyone with a join code | Join form (code + profile picker), private-row sample, status line, receipt list and pop-ups. Decoded weight numbers never render. Bare page: no sidebar, no sign-in gate. |
+| 18 | **Audience page** | `/fl/live` | Anyone with the audience link | Round, node count, model hash, global error/R²/accuracy, federated curve. Nothing else. Bare page. |
+| 19 | KDF bench | `/dev/kdf-bench` | Developer only | Measures key-derivation time on the current device. Only in a build with `VITE_ENABLE_BENCH=1`. Off in normal builds. |
+| 20 | Not found | `*` | Anyone | "Not Found" heading. |
 
-### 2.3 The FL console in detail
+### 2.3 The Head Console (`FL Nodes` & `FL Logs`) in detail
 
-The console at `/admin/fl` has four views. On a wide screen they sit side by side. On a narrow screen they become tabs.
+The Head PC views at `/fl/head` (**FL Nodes**) and `/fl/logs` (**FL Logs**) share four live panels:
 
-1. **Network.** A moving diagram. Packets travel both ways and carry the real six numbers. A pulse shows each averaging step. Pop-up cards confirm each transfer: "Weights received", "Global model sent", "Aggregated". Click a pop-up to see the numbers, hash and checks.
-2. **Ledger.** Every transfer as a row: direction, device, round, six numbers, sample count `n`, bytes, hash, checks. Buttons: "Verify chain" (recomputed in the browser) and "Download ledger".
+1. **Network (`/fl/head` default).** Simulation session controls (create, start, stop, run round now), join QR/code, simulated & rogue node triggers, moving topology diagram, and pop-up cards confirming each transfer ("Weights received", "Global model sent", "Aggregated").
+2. **Ledger (`/fl/logs` default).** Every transfer as a row: direction, device, round, six numbers, sample count `n`, bytes, hash, checks. Buttons: "Verify chain" (recomputed in the browser) and "Download ledger".
 3. **Accuracy.** Three curves: federated, local-only, centralised, plus the ceiling line. Weight bars for the global model and each device. Each number's path over rounds.
 4. **Wire.** The raw messages, the FedAvg check (the browser re-averages and marks ✓ or ✗), node cards, the privacy panel, rogue demo buttons, masked-update view in masked mode, and the final result panel (artifact hashes and scores).
 
@@ -96,6 +95,9 @@ The console at `/admin/fl` has four views. On a wide screen they sit side by sid
 ### 3.1 Accounts and sign-in
 
 - **Sign up:** register → email one-time code (OTP) → onboarding token (30-minute life) → vault setup → recovery confirm → authenticator (TOTP) enroll and verify → login.
+- **Two-credential Head PC vs. Standard Vault User model:**
+  - **Head PC Admin (`role=admin`):** configured via `VAULT_ADMIN_EMAILS`, `python -m scripts.make_admin <email>`, or `python -m scripts.seed_dev_user`. Sees **FL Nodes** (`/fl/head`) and **FL Logs** (`/fl/logs`) in the sidebar to run simulations, inspect connected nodes, and view received/sent weights.
+  - **Standard Vault User (`role=user`):** uses the vault normally (upload, sharing, risk, audit, alerts, settings) with **no** FL simulation button or FL logs access.
 - **Login:** password, then authenticator code or a backup code. Access token lasts 15 minutes. Refresh token lasts 7 days (httpOnly cookie). Logout blacklists the token id.
 - **Limits:** register 3/min per IP, verify 5/min, login 5/min, login-MFA 5/min. Ten failed logins lock the account for 15 minutes. OTP: 10-minute life, 5 tries, 15-minute lock after failure.
 - **Password change, forgot/reset, passphrase change, backup-code regenerate, account erase** all exist as endpoints and pages.
