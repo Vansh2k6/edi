@@ -7,6 +7,7 @@ const LABELS: Record<string, string> = {
   pending: 'Pending',
   expired: 'Expired',
   revoked: 'Revoked',
+  consumed: 'Consumed',
 };
 
 export function StatusChip({ status }: { status: string }) {

@@ -19,6 +19,7 @@ DATA_ID_PATTERN = r"^dat_[0-9a-f]{16}$"
 SHARE_KEY_HASH_PATTERN = r"^[0-9a-f]{64}$"
 
 PERMISSION_TYPES = ("read", "download")
+ACCESS_MODES = ("one_time", "unlimited")
 MAX_SHARE_ITEMS = 50
 MAX_EXPIRY_HOURS = 720  # 30 days; presets are 1 h / 24 h / 7 d (§15.8)
 
@@ -52,6 +53,8 @@ class ShareCreateIn(BaseModel):
     data_ids: list[str] = Field(min_length=1, max_length=MAX_SHARE_ITEMS)
     expires_in_hours: int = Field(ge=1, le=MAX_EXPIRY_HOURS)
     permission_type: str = "read"
+    recipient_label: str | None = Field(default=None, max_length=100)
+    access_mode: str = "unlimited"
     share_key_hash: str = Field(pattern=SHARE_KEY_HASH_PATTERN)
     items: list[ShareItemIn] = Field(min_length=1, max_length=MAX_SHARE_ITEMS)
 
@@ -59,6 +62,11 @@ class ShareCreateIn(BaseModel):
     def _consistent(self) -> ShareCreateIn:
         if self.permission_type not in PERMISSION_TYPES:
             raise ValueError(f"permission_type must be one of {PERMISSION_TYPES}")
+        if self.access_mode not in ACCESS_MODES:
+            raise ValueError(f"access_mode must be one of {ACCESS_MODES}")
+        if self.recipient_label is not None:
+            stripped = self.recipient_label.strip()
+            self.recipient_label = stripped or None
         if len(set(self.data_ids)) != len(self.data_ids):
             raise ValueError("data_ids must be unique")
         item_ids = [it.data_id for it in self.items]
@@ -66,4 +74,21 @@ class ShareCreateIn(BaseModel):
             raise ValueError("items must be unique by data_id")
         if set(item_ids) != set(self.data_ids):
             raise ValueError("items must cover exactly data_ids")
+        return self
+
+
+class ShareUpdateIn(BaseModel):
+    model_config = FORBID_EXTRA
+
+    access_mode: str | None = None
+    recipient_label: str | None = Field(default=None, max_length=100)
+    expires_in_hours: int | None = Field(default=None, ge=1, le=MAX_EXPIRY_HOURS)
+
+    @model_validator(mode="after")
+    def _validate(self) -> ShareUpdateIn:
+        if self.access_mode is not None and self.access_mode not in ACCESS_MODES:
+            raise ValueError(f"access_mode must be one of {ACCESS_MODES}")
+        if self.recipient_label is not None:
+            stripped = self.recipient_label.strip()
+            self.recipient_label = stripped or None
         return self

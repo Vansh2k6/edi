@@ -51,6 +51,15 @@ def require_user(claims: dict = Depends(extract_claims)) -> str:
     return claims["sub"]
 
 
+def require_onboarding_or_user(claims: dict = Depends(extract_claims)) -> str:
+    scope = claims.get("scope")
+    if scope == "onboarding":
+        return claims["sub"]
+    if scope == "full" and claims.get("mfa_verified"):
+        return claims["sub"]
+    raise ApiError("TOKEN_INVALID", "Authentication required")
+
+
 def require_admin(claims: dict = Depends(extract_claims)) -> str:
     if claims.get("role") != "admin":
         raise ApiError("FORBIDDEN", "Admin role required")

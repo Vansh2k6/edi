@@ -396,3 +396,73 @@ def test_share_logs_redact_bodies_and_proofs(client: TestClient, caplog):
     assert payload["share_key_hash"] not in log_blob
     assert payload["items"][0]["rewrapped_dek_b64"] not in log_blob
     assert proof not in log_blob
+
+
+def test_one_time_share_device_tracking_and_mode_toggle(client: TestClient):
+    """One-time share locks after first download, records X-Device-Name,
+    and can be toggled to unlimited (all-time) via PATCH /api/v1/shares/{id}."""
+    ctx = full_onboard(client, "onetime@example.com")
+    d1, _, _ = _upload(client, ctx, b"one-time secret payload")
+    payload, proof = _share_payload([d1])
+    payload["recipient_label"] = "Dr. Mehta"
+    payload["access_mode"] = "one_time"
+
+    r = client.post("/api/v1/shares", headers=_auth(ctx), json=payload)
+    assert r.status_code == 201
+    data = r.json()["data"]
+    sid = data["share_id"]
+    assert data["recipient_label"] == "Dr. Mehta"
+    assert data["access_mode"] == "one_time"
+    assert data["data_ids"] == [d1]
+    assert data["status"] == "active"
+
+    # First open from Simulated PC #2 succeeds and consumes the one-time link
+    r = client.get(
+        f"/api/v1/shares/{sid}/access",
+        headers={"X-Share-Proof": proof, "X-Device-Name": "Clinic-PC-02"},
+    )
+    assert r.status_code == 200
+    assert r.json()["data"]["access_mode"] == "one_time"
+    assert r.json()["data"]["recipient_label"] == "Dr. Mehta"
+
+    r = client.get(
+        f"/api/v1/shares/{sid}/download/{d1}",
+        headers={"X-Share-Proof": proof, "X-Device-Name": "Clinic-PC-02"},
+    )
+    assert r.status_code == 200
+
+    # Second open is rejected with indistinguishable 404
+    r = client.get(
+        f"/api/v1/shares/{sid}/access",
+        headers={"X-Share-Proof": proof, "X-Device-Name": "Other-Laptop"},
+    )
+    assert r.status_code == 404
+    assert r.json() == LINK_UNAVAILABLE
+
+    # Owner sees status=consumed and last_device=Clinic-PC-02
+    listed = client.get("/api/v1/shares", headers=_auth(ctx)).json()["data"]["shares"]
+    row = next(s for s in listed if s["share_id"] == sid)
+    assert row["status"] == "consumed"
+    assert row["last_device"] == "Clinic-PC-02"
+    assert row["access_count"] == 1
+    assert row["data_ids"] == [d1]
+
+    # Owner switches the link to all-time (unlimited)
+    r = client.patch(
+        f"/api/v1/shares/{sid}",
+        headers=_auth(ctx),
+        json={"access_mode": "unlimited"},
+    )
+    assert r.status_code == 200
+    assert r.json()["data"]["access_mode"] == "unlimited"
+    assert r.json()["data"]["status"] == "active"
+
+    # Now Other-Laptop can download repeatedly
+    r = client.get(
+        f"/api/v1/shares/{sid}/download/{d1}",
+        headers={"X-Share-Proof": proof, "X-Device-Name": "Other-Laptop"},
+    )
+    assert r.status_code == 200
+    row2 = client.get(f"/api/v1/shares/{sid}", headers=_auth(ctx)).json()["data"]
+    assert row2["access_count"] == 2
+    assert row2["last_device"] == "Other-Laptop"

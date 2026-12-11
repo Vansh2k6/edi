@@ -19,11 +19,17 @@ from datetime import UTC, datetime
 import pyotp
 from fastapi import APIRouter, Depends, Request, Response
 
-from app.api.deps import extract_claims, require_onboarding, require_user
+from app.api.deps import (
+    extract_claims,
+    require_onboarding,
+    require_onboarding_or_user,
+    require_user,
+)
 from app.api.schemas import (
     ChangePasswordIn,
     ConfirmRecoveryIn,
     EraseAccountIn,
+    ForgotPasswordIn,
     LoginIn,
     LoginMfaIn,
     MfaVerifyEnrollIn,
@@ -32,6 +38,7 @@ from app.api.schemas import (
     RegisterIn,
     RegisterKekIn,
     RegisterRecoveryIn,
+    ResetPasswordIn,
     UpdateProfileIn,
     VerifyOtpIn,
 )
@@ -207,7 +214,7 @@ def confirm_recovery(body: ConfirmRecoveryIn, user_id: str = Depends(require_onb
 
 
 @router.get("/recovery-backup")
-def get_recovery_backup(user_id: str = Depends(require_onboarding)):
+def get_recovery_backup(user_id: str = Depends(require_onboarding_or_user)):
     blob = keys.get_recovery_blob(user_id)
     if not blob:
         raise ApiError("NOT_FOUND", "No recovery backup registered")
@@ -215,7 +222,11 @@ def get_recovery_backup(user_id: str = Depends(require_onboarding)):
 
 
 @router.post("/recover-vault")
-def recover_vault(body: RecoverVaultIn, user_id: str = Depends(require_onboarding)):
+def recover_vault(
+    body: RecoverVaultIn,
+    request: Request,
+    user_id: str = Depends(require_onboarding_or_user),
+):
     """Passphrase reset: client re-wraps the KEK locally; server stores new
     opaque blobs. DEKs are untouched (ADR-003)."""
     if not keys.get_recovery_blob(user_id):
@@ -223,6 +234,7 @@ def recover_vault(body: RecoverVaultIn, user_id: str = Depends(require_onboardin
     keys.set_kek_blob(user_id, body.new_wrapped_kek_b64, body.new_kdf_params, body.new_salt_b64)
     keys.set_recovery_blob(user_id, body.new_recovery_wrapped_b64, body.new_recovery_iv_b64)
     keys.set_recovery_confirmed(user_id, datetime.now(UTC).isoformat())
+    emit_audit(user_id, "auth.vault_recover", user_id, request=request)
     return envelope({"recovered": True})
 
 
@@ -506,6 +518,37 @@ def change_password(
     users.update_user(user_id, password_hash=hash_password(body.new_password))
     emit_audit(user_id, "auth.password_change", user_id, request=request)
     return envelope({"changed": True})
+
+
+@router.post("/password/forgot")
+def forgot_password(body: ForgotPasswordIn, request: Request):
+    """Issue a login-password reset OTP (never touches vault passphrase/keys)."""
+    rate_limit(request, "verify_otp")
+    email = body.email.lower()
+    user = users.get_user_by_email(email)
+    dev_otp: str | None = None
+    if user and user.get("email_verified"):
+        dev_otp = generate_otp()
+        kv.set(f"pwd_otp:{email}", dev_otp, ttl_s=config.OTP_TTL_SECONDS)
+        emit_audit(user["user_id"], "auth.password_forgot", user["user_id"], request=request)
+    return envelope({"message": "If the account exists, a reset OTP was sent", "dev_otp": dev_otp})
+
+
+@router.post("/password/reset")
+def reset_password(body: ResetPasswordIn, request: Request):
+    """Verify OTP and reset login password only (vault keys remain untouched)."""
+    rate_limit(request, "verify_otp")
+    email = body.email.lower()
+    user = users.get_user_by_email(email)
+    stored = kv.get(f"pwd_otp:{email}")
+    if not user or not stored or not constant_time_equals(stored, body.otp_code):
+        raise ApiError("TOKEN_INVALID", "Invalid or expired reset OTP")
+    kv.pop(f"pwd_otp:{email}")
+    kv.pop(kv_defaults.login_fail_key(email))
+    kv.pop(kv_defaults.lockout_key(email))
+    users.update_user(user["user_id"], password_hash=hash_password(body.new_password))
+    emit_audit(user["user_id"], "auth.password_reset", user["user_id"], request=request)
+    return envelope({"reset": True})
 
 
 @router.post("/passphrase/change")

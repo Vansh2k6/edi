@@ -80,14 +80,19 @@ _DDL: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS ix_vault_file_owner ON vault_file (owner_id)",
     # --- link shares (Phase 4; revocation/expiry checked in-query, SEC-08) --
     """CREATE TABLE IF NOT EXISTS share (
-        share_id        TEXT PRIMARY KEY,
-        owner_id        TEXT NOT NULL,
-        share_key_hash  TEXT NOT NULL,
-        permission_type TEXT NOT NULL,
-        expires_at      TEXT NOT NULL,
-        revoked_at      TEXT,
-        access_count    INTEGER NOT NULL DEFAULT 0,
-        created_at      TEXT NOT NULL
+        share_id         TEXT PRIMARY KEY,
+        owner_id         TEXT NOT NULL,
+        share_key_hash   TEXT NOT NULL,
+        permission_type  TEXT NOT NULL,
+        recipient_label  TEXT,
+        access_mode      TEXT NOT NULL DEFAULT 'unlimited',
+        expires_at       TEXT NOT NULL,
+        revoked_at       TEXT,
+        consumed_at      TEXT,
+        access_count     INTEGER NOT NULL DEFAULT 0,
+        last_device      TEXT,
+        last_accessed_at TEXT,
+        created_at       TEXT NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS ix_share_owner ON share (owner_id)",
     """CREATE TABLE IF NOT EXISTS share_item (
@@ -128,11 +133,28 @@ _DDL: tuple[str, ...] = (
 )
 
 
+_SHARE_MIGRATIONS: tuple[str, ...] = (
+    "ALTER TABLE share ADD COLUMN recipient_label TEXT",
+    "ALTER TABLE share ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'unlimited'",
+    "ALTER TABLE share ADD COLUMN consumed_at TEXT",
+    "ALTER TABLE share ADD COLUMN last_device TEXT",
+    "ALTER TABLE share ADD COLUMN last_accessed_at TEXT",
+)
+
+
 async def apply_schema(engine: AsyncEngine) -> None:
     """Create every table if missing. Idempotent — safe on every startup."""
     for stmt in _DDL:
         async with engine.begin() as conn:
             await conn.execute(text(stmt))
+    for stmt in _SHARE_MIGRATIONS:
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(text(stmt))
+        except Exception as exc:  # noqa: BLE001
+            # Column already exists on upgraded databases (SQLite & Postgres).
+            if "duplicate" not in str(exc).lower() and "already exists" not in str(exc).lower():
+                raise
 
 
 def table_names() -> list[str]:

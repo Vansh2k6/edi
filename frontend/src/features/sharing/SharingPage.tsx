@@ -15,6 +15,8 @@ import {
   getShareDetail,
   listShares,
   revokeShare,
+  updateShare,
+  type AccessMode,
   type ShareDetail,
   type ShareSummary,
   type ShareableFile,
@@ -40,6 +42,7 @@ export function SharingPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, ShareDetail>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ShareSummary | null>(null);
 
   const unlocked = isUnlocked();
@@ -108,6 +111,20 @@ export function SharingPage() {
       window.setTimeout(() => setCopiedId((cur) => (cur === shareId ? null : cur)), 2000);
     } catch {
       setCopiedId(null);
+    }
+  }
+
+  async function handleToggleMode(s: ShareSummary) {
+    const nextMode: AccessMode = s.access_mode === 'one_time' ? 'unlimited' : 'one_time';
+    setUpdatingId(s.share_id);
+    setError(null);
+    try {
+      const updated = await updateShare(s.share_id, { accessMode: nextMode });
+      setShares((prev) => prev.map((row) => (row.share_id === s.share_id ? updated : row)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update link access mode');
+    } finally {
+      setUpdatingId(null);
     }
   }
 
@@ -187,10 +204,9 @@ export function SharingPage() {
               <table className="sharing-table">
                 <thead>
                   <tr>
-                    <th>Share</th>
-                    <th>Items</th>
-                    <th>Permission</th>
-                    <th>Accesses</th>
+                    <th>Shared File(s)</th>
+                    <th>With Whom / Device</th>
+                    <th>Access Mode</th>
                     <th>Expires</th>
                     <th>Status</th>
                     <th aria-label="actions" />
@@ -200,29 +216,63 @@ export function SharingPage() {
                   {shares.map((s) => {
                     const memUrl = getInMemoryShareUrl(s.share_id);
                     const detail = expanded[s.share_id];
+                    const resolvedNames = (s.data_ids ?? []).map(
+                      (id) => fileNameById.get(id) ?? id,
+                    );
+                    const fileSummary =
+                      resolvedNames.length > 0
+                        ? resolvedNames.join(', ')
+                        : `${s.item_count} ${s.item_count === 1 ? 'file' : 'files'}`;
                     return (
                       <Fragment key={s.share_id}>
                         <tr>
                           <td>
-                            <div className="mono">{s.share_id}</div>
+                            <div>{fileSummary}</div>
                             <div className="sharing-subnote">
-                              Created {formatDateTime(s.created_at)}
+                              <span className="mono">{s.share_id}</span> · Created{' '}
+                              {formatDateTime(s.created_at)}
                             </div>
                           </td>
-                          <td className="tnum">
-                            {s.item_count} {s.item_count === 1 ? 'file' : 'files'}
+                          <td>
+                            <div>{s.recipient_label || 'Anyone with link'}</div>
+                            <div className="sharing-subnote">
+                              {s.access_mode === 'one_time'
+                                ? s.last_device
+                                  ? `Accessed on: ${s.last_device}`
+                                  : 'Not opened yet'
+                                : s.last_device
+                                  ? `All-time · Last device: ${s.last_device}`
+                                  : 'All-time access'}
+                            </div>
                           </td>
                           <td>
-                            <span>{s.permission_type}</span>
-                            <div className="sharing-subnote">advisory</div>
+                            <div>
+                              <strong>
+                                {s.access_mode === 'one_time' ? 'One-time' : 'All-time'}
+                              </strong>
+                            </div>
+                            <div className="sharing-subnote tnum">
+                              {s.access_count} {s.access_count === 1 ? 'access' : 'accesses'}
+                            </div>
                           </td>
-                          <td className="tnum">{s.access_count}</td>
                           <td className="tnum">{formatDateTime(s.expires_at)}</td>
                           <td>
                             <StatusChip status={s.status} />
                           </td>
                           <td>
                             <div className="sharing-row-actions">
+                              {s.status !== 'revoked' && (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  disabled={updatingId === s.share_id}
+                                  onClick={() => void handleToggleMode(s)}
+                                >
+                                  {s.access_mode === 'one_time'
+                                    ? 'Switch to All-time'
+                                    : 'Switch to One-time'}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="btn btn-secondary btn-sm"
@@ -257,7 +307,7 @@ export function SharingPage() {
                         </tr>
                         {detail && (
                           <tr className="sharing-detail-row">
-                            <td colSpan={7}>
+                            <td colSpan={6}>
                               <div className="sharing-subnote">
                                 Included items ({detail.items.length})
                                 {!memUrl &&

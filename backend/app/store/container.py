@@ -126,9 +126,14 @@ class ShareRegistry:
             "owner_id": fields["owner_id"],
             "share_key_hash": fields["share_key_hash"],
             "permission_type": fields.get("permission_type", "read"),
+            "recipient_label": fields.get("recipient_label"),
+            "access_mode": fields.get("access_mode", "unlimited"),
             "expires_at": fields["expires_at"],
             "revoked_at": fields.get("revoked_at"),
+            "consumed_at": fields.get("consumed_at"),
             "access_count": int(fields.get("access_count") or 0),
+            "last_device": fields.get("last_device"),
+            "last_accessed_at": fields.get("last_accessed_at"),
             "created_at": fields.get("created_at") or _now(),
         }
         with self._lock:
@@ -138,15 +143,19 @@ class ShareRegistry:
             self._items[share_id] = {
                 it["data_id"]: it["rewrapped_dek_b64"] for it in items
             }
-        return {**record, "item_count": len(items)}
+        return {
+            **record,
+            "data_ids": [it["data_id"] for it in items],
+            "item_count": len(items),
+        }
 
     def list_owned(self, owner_id: str) -> list[dict]:
         with self._lock:
-            shares = [
-                {**s, "item_count": len(self._items.get(s["share_id"], {}))}
-                for s in self._shares.values()
-                if s["owner_id"] == owner_id
-            ]
+            shares = []
+            for s in self._shares.values():
+                if s["owner_id"] == owner_id:
+                    data_ids = list(self._items.get(s["share_id"], {}).keys())
+                    shares.append({**s, "data_ids": data_ids, "item_count": len(data_ids)})
         shares.sort(key=lambda s: s["created_at"], reverse=True)
         return shares
 
@@ -160,7 +169,12 @@ class ShareRegistry:
                 {"data_id": d, "rewrapped_dek_b64": r}
                 for d, r in self._items.get(share_id, {}).items()
             ]
-        return {**s, "items": items, "item_count": len(items)}
+        return {
+            **s,
+            "items": items,
+            "data_ids": [it["data_id"] for it in items],
+            "item_count": len(items),
+        }
 
     def revoke(self, share_id: str, owner_id: str, revoked_at: str) -> bool:
         with self._lock:
@@ -173,7 +187,12 @@ class ShareRegistry:
     def get_active(self, share_id: str, proof_hex: str, now: str) -> dict | None:
         with self._lock:
             s = self._shares.get(share_id)
-            if not s or s["revoked_at"] is not None or not (s["expires_at"] > now):
+            if (
+                not s
+                or s["revoked_at"] is not None
+                or s.get("consumed_at") is not None
+                or not (s["expires_at"] > now)
+            ):
                 return None
             if not proof_hex or not hmac.compare_digest(s["share_key_hash"], proof_hex):
                 return None
@@ -188,6 +207,34 @@ class ShareRegistry:
             s = self._shares.get(share_id)
             if s:
                 s["access_count"] += 1
+
+    def update_owned(self, share_id: str, owner_id: str, **fields) -> dict | None:
+        with self._lock:
+            s = self._shares.get(share_id)
+            if not s or s["owner_id"] != owner_id or s["revoked_at"] is not None:
+                return None
+            if "access_mode" in fields:
+                s["access_mode"] = fields["access_mode"]
+                s["consumed_at"] = None
+            if "recipient_label" in fields:
+                s["recipient_label"] = fields["recipient_label"]
+            if "expires_at" in fields:
+                s["expires_at"] = fields["expires_at"]
+            data_ids = list(self._items.get(share_id, {}).keys())
+            return {**s, "data_ids": data_ids, "item_count": len(data_ids)}
+
+    def record_access(
+        self, share_id: str, device_name: str, accessed_at: str, consume: bool
+    ) -> None:
+        with self._lock:
+            s = self._shares.get(share_id)
+            if not s:
+                return
+            s["access_count"] += 1
+            s["last_device"] = device_name
+            s["last_accessed_at"] = accessed_at
+            if consume:
+                s["consumed_at"] = accessed_at
 
     def delete_owned(self, owner_id: str) -> int:
         with self._lock:

@@ -7,6 +7,7 @@ import AdminUsersPage from './features/admin/AdminUsersPage';
 import AlertsPage from './features/audit/AlertsPage';
 import AuditPage from './features/audit/AuditPage';
 import Login from './features/auth/Login';
+import RecoverPage from './features/auth/RecoverPage';
 import Signup from './features/auth/Signup';
 import { useLiveSession } from './features/auth/session';
 import DashboardPage from './features/dashboard/DashboardPage';
@@ -66,6 +67,7 @@ export default function App() {
             </RequireSignedOut>
           }
         />
+        <Route path="/recover" element={<RecoverPage />} />
         <Route path="/" element={<Navigate to="/vault" replace />} />
         <Route path="/vault" element={<DashboardPage />} />
         <Route path="/vault/files" element={<FilesPage />} />

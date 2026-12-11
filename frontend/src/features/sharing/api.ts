@@ -26,14 +26,21 @@ import { getAuth } from '../auth/api';
 const API = '/api/v1/shares';
 
 export type PermissionType = 'read' | 'download';
-export type ShareStatus = 'active' | 'expired' | 'revoked';
+export type AccessMode = 'one_time' | 'unlimited';
+export type ShareStatus = 'active' | 'expired' | 'revoked' | 'consumed';
 
 export interface ShareSummary {
   share_id: string;
+  data_ids: string[];
   permission_type: PermissionType;
+  recipient_label: string | null;
+  access_mode: AccessMode;
   expires_at: string;
   revoked_at: string | null;
+  consumed_at: string | null;
   access_count: number;
+  last_device: string | null;
+  last_accessed_at: string | null;
   item_count: number;
   created_at: string;
   status: ShareStatus;
@@ -60,8 +67,38 @@ export interface PublicShareItem {
 export interface PublicShareAccess {
   share_id: string;
   permission_type: PermissionType;
+  access_mode: AccessMode;
+  recipient_label: string | null;
   expires_at: string;
   items: PublicShareItem[];
+}
+
+export function detectDeviceName(): string {
+  if (typeof navigator === 'undefined') return 'Browser client';
+  const ua = navigator.userAgent || '';
+  const low = ua.toLowerCase();
+  const os = low.includes('windows')
+    ? 'Windows PC'
+    : low.includes('macintosh') || low.includes('mac os')
+      ? 'macOS'
+      : low.includes('linux')
+        ? 'Linux PC'
+        : low.includes('iphone') || low.includes('ipad')
+          ? 'iPhone/iPad'
+          : low.includes('android')
+            ? 'Android'
+            : '';
+  const browser = low.includes('edg/')
+    ? 'Edge'
+    : low.includes('chrome/')
+      ? 'Chrome'
+      : low.includes('firefox/')
+        ? 'Firefox'
+        : low.includes('safari/')
+          ? 'Safari'
+          : '';
+  if (os && browser) return `${os} · ${browser}`;
+  return os || browser || 'Browser client';
 }
 
 interface Envelope<T> {
@@ -99,9 +136,17 @@ async function authCall<T>(path: string, init?: RequestInit): Promise<T> {
   return body.data;
 }
 
-async function publicCall<T>(path: string, proofHex: string): Promise<T> {
+async function publicCall<T>(
+  path: string,
+  proofHex: string,
+  deviceName?: string,
+): Promise<T> {
+  const device = (deviceName ?? '').trim() || detectDeviceName();
   const res = await fetch(`${API}${path}`, {
-    headers: { 'X-Share-Proof': proofHex },
+    headers: {
+      'X-Share-Proof': proofHex,
+      'X-Device-Name': device,
+    },
   });
   const body = (await res.json().catch(() => ({}))) as Envelope<T>;
   if (!res.ok || body.status !== 'success' || body.data === undefined || body.data === null) {
@@ -114,6 +159,8 @@ export async function createShare(input: {
   files: ShareableFile[];
   expiresInHours: number;
   permissionType: PermissionType;
+  recipientLabel?: string;
+  accessMode?: AccessMode;
   origin?: string;
 }): Promise<{ share: ShareSummary; shareUrl: string }> {
   if (input.files.length === 0) {
@@ -133,6 +180,7 @@ export async function createShare(input: {
     items.push({ data_id: f.data_id, rewrapped_dek_b64: rewrapped });
   }
 
+  const label = input.recipientLabel?.trim();
   const share = await authCall<ShareSummary>('', {
     method: 'POST',
     body: JSON.stringify({
@@ -140,6 +188,8 @@ export async function createShare(input: {
       data_ids: input.files.map((f) => f.data_id),
       expires_in_hours: input.expiresInHours,
       permission_type: input.permissionType,
+      recipient_label: label ? label : null,
+      access_mode: input.accessMode ?? 'unlimited',
       share_key_hash: shareKeyHash,
       items,
     }),
@@ -161,6 +211,24 @@ export async function getShareDetail(shareId: string): Promise<ShareDetail> {
   return authCall<ShareDetail>(`/${encodeURIComponent(shareId)}`);
 }
 
+export async function updateShare(
+  shareId: string,
+  patch: {
+    accessMode?: AccessMode;
+    recipientLabel?: string | null;
+    expiresInHours?: number;
+  },
+): Promise<ShareSummary> {
+  const payload: Record<string, unknown> = {};
+  if (patch.accessMode !== undefined) payload.access_mode = patch.accessMode;
+  if (patch.recipientLabel !== undefined) payload.recipient_label = patch.recipientLabel;
+  if (patch.expiresInHours !== undefined) payload.expires_in_hours = patch.expiresInHours;
+  return authCall<ShareSummary>(`/${encodeURIComponent(shareId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function revokeShare(
   shareId: string,
 ): Promise<{ share_id: string; revoked: boolean; revoked_at: string }> {
@@ -175,6 +243,8 @@ export async function revokeShare(
 interface WirePublicAccess {
   share_id: string;
   permission_type: PermissionType;
+  access_mode?: AccessMode;
+  recipient_label?: string | null;
   expires_at: string;
   items: Array<{
     data_id: string;
@@ -189,11 +259,13 @@ interface WirePublicAccess {
 export async function accessPublicShare(
   shareId: string,
   shareKey: Uint8Array,
+  deviceName?: string,
 ): Promise<PublicShareAccess> {
   const proofHex = await hashShareKey(shareKey);
   const data = await publicCall<WirePublicAccess>(
     `/${encodeURIComponent(shareId)}/access`,
     proofHex,
+    deviceName,
   );
   const items = await Promise.all(
     data.items.map(async (item) => {
@@ -214,6 +286,8 @@ export async function accessPublicShare(
   return {
     share_id: data.share_id,
     permission_type: data.permission_type,
+    access_mode: data.access_mode ?? 'unlimited',
+    recipient_label: data.recipient_label ?? null,
     expires_at: data.expires_at,
     items,
   };
@@ -234,11 +308,13 @@ export async function downloadSharedFile(
   shareId: string,
   dataId: string,
   shareKey: Uint8Array,
+  deviceName?: string,
 ): Promise<{ filename: string; bytes: Uint8Array }> {
   const proofHex = await hashShareKey(shareKey);
   const d = await publicCall<WirePublicDownload>(
     `/${encodeURIComponent(shareId)}/download/${encodeURIComponent(dataId)}`,
     proofHex,
+    deviceName,
   );
   const ct = fromBase64(d.ciphertext_b64);
   const actual = await sha256Hex(ct);

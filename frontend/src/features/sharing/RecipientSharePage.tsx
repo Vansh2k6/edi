@@ -13,6 +13,7 @@ import { useParams } from 'react-router-dom';
 import { decodeShareKey, extractShareKeyFromHash } from '../../crypto/share';
 import {
   accessPublicShare,
+  detectDeviceName,
   downloadSharedFile,
   type PublicShareAccess,
 } from './api';
@@ -43,6 +44,8 @@ export function RecipientSharePage() {
   const [share, setShare] = useState<PublicShareAccess | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadErr, setDownloadErr] = useState<string | null>(null);
+  const [consumedNotice, setConsumedNotice] = useState(false);
+  const [deviceName, setDeviceName] = useState(() => detectDeviceName());
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Hold key material in refs (memory only, never rendered in DOM — I4/I5).
@@ -70,7 +73,7 @@ export function RecipientSharePage() {
       try {
         const keyBytes = await decodeShareKey(rawKey);
         shareKeyRef.current = keyBytes;
-        const data = await accessPublicShare(shareId, keyBytes);
+        const data = await accessPublicShare(shareId, keyBytes, detectDeviceName());
         if (!active) return;
         setShare(data);
         setState('ready');
@@ -101,13 +104,21 @@ export function RecipientSharePage() {
     setDownloadingId(dataId);
     setDownloadErr(null);
     try {
-      const { filename, bytes } = await downloadSharedFile(shareId, dataId, key);
+      const { filename, bytes } = await downloadSharedFile(
+        shareId,
+        dataId,
+        key,
+        deviceName,
+      );
       const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
       const a = document.createElement('a');
       a.href = url;
       a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
+      if (share?.access_mode === 'one_time') {
+        setConsumedNotice(true);
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : '';
       if (msg === 'Link unavailable') {
@@ -157,10 +168,38 @@ export function RecipientSharePage() {
               <span className="tnum">{formatExpiryCountdown(share.expires_at, nowMs)}</span>
               <span>·</span>
               <span>
+                <strong>
+                  {share.access_mode === 'one_time' ? 'One-time access' : 'All-time access'}
+                </strong>
+              </span>
+              {share.recipient_label && (
+                <>
+                  <span>·</span>
+                  <span>For {share.recipient_label}</span>
+                </>
+              )}
+              <span>·</span>
+              <span>
                 Permission: <strong>{share.permission_type}</strong> (advisory — not technically
                 enforced)
               </span>
             </div>
+
+            <label className="field" style={{ marginBottom: '0.75rem' }}>
+              <span className="field-label">Your device name (recorded on download)</span>
+              <input
+                type="text"
+                maxLength={80}
+                value={deviceName}
+                onChange={(e) => setDeviceName(e.target.value)}
+              />
+            </label>
+
+            {consumedNotice && (
+              <div className="share-warning-box" role="status">
+                File decrypted &amp; saved. This one-time link is now closed.
+              </div>
+            )}
 
             {downloadErr && (
               <div className="files-error" role="alert">

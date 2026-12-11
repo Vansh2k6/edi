@@ -207,3 +207,28 @@ def test_schema_rejects_user_id_field(client: TestClient):
     body = {"email": "idortest@example.com", "password": "long-enough-password", "name": "X", "user_id": "usr_999"}
     r = client.post("/api/v1/auth/register", json=body)
     assert r.status_code == 400
+
+
+def test_forgot_and_reset_password(client: TestClient):
+    ctx = full_onboard(client, "forgot@example.com")
+    r = client.post("/api/v1/auth/password/forgot", json={"email": ctx["email"]})
+    assert r.status_code == 200
+    otp = r.json()["data"]["dev_otp"]
+    assert len(otp) == 6
+
+    r = client.post(
+        "/api/v1/auth/password/reset",
+        json={"email": ctx["email"], "otp_code": otp, "new_password": "reset-password-999"},
+    )
+    assert r.status_code == 200
+    assert client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": ctx["password"]}).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"email": ctx["email"], "password": "reset-password-999"}).status_code == 200
+
+
+def test_recovery_backup_works_with_full_token(client: TestClient):
+    ctx = full_onboard(client, "recfull@example.com")
+    h = {"Authorization": f"Bearer {ctx['access_token']}"}
+    r = client.get("/api/v1/auth/recovery-backup", headers=h)
+    assert r.status_code == 200
+    assert "wrapped_kek_b64" in r.json()["data"]
+    assert "iv_b64" in r.json()["data"]

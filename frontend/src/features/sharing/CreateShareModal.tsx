@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import {
   createShare,
+  type AccessMode,
   type PermissionType,
   type ShareableFile,
 } from './api';
@@ -35,6 +36,8 @@ export function CreateShareModal({
   const [preset, setPreset] = useState<number | 'custom'>(24);
   const [customHours, setCustomHours] = useState('48');
   const [permission, setPermission] = useState<PermissionType>('read');
+  const [recipientLabel, setRecipientLabel] = useState('');
+  const [accessMode, setAccessMode] = useState<AccessMode>('one_time');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
@@ -63,6 +66,8 @@ export function CreateShareModal({
         files: chosen,
         expiresInHours: effectiveHours,
         permissionType: permission,
+        recipientLabel: recipientLabel.trim() || undefined,
+        accessMode,
       });
       setShareUrl(url);
     } catch (e) {
@@ -147,6 +152,42 @@ export function CreateShareModal({
                   ))}
                 </div>
               )}
+            </div>
+
+            <label className="field">
+              <span className="field-label">Share with (person or recipient)</span>
+              <input
+                type="text"
+                placeholder="e.g. Dr. Mehta, Tax Advisor"
+                maxLength={100}
+                value={recipientLabel}
+                onChange={(e) => setRecipientLabel(e.target.value)}
+              />
+            </label>
+
+            <div className="field">
+              <span className="field-label">Access mode</span>
+              <div className="share-presets">
+                <button
+                  type="button"
+                  className={`chip-btn ${accessMode === 'one_time' ? 'chip-btn-active' : ''}`}
+                  onClick={() => setAccessMode('one_time')}
+                >
+                  One-time access
+                </button>
+                <button
+                  type="button"
+                  className={`chip-btn ${accessMode === 'unlimited' ? 'chip-btn-active' : ''}`}
+                  onClick={() => setAccessMode('unlimited')}
+                >
+                  All-time access
+                </button>
+              </div>
+              <span className="share-advisory">
+                {accessMode === 'one_time'
+                  ? 'Locks automatically after the first file download and records the opening device.'
+                  : 'Allows repeated downloads until the link expires or is revoked.'}
+              </span>
             </div>
 
             <div className="field">

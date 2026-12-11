@@ -18,8 +18,11 @@ import './shell.css';
 export default function AppShell() {
   const { me, unlocked, loading, signOut } = useLiveSession();
   const location = useLocation();
-  // Both auth ceremonies render bare for signed-out users.
-  const onAuthPage = location.pathname === '/login' || location.pathname === '/signup';
+  // Auth ceremonies render bare without sidebar/topbar.
+  const onAuthPage =
+    location.pathname === '/login' ||
+    location.pathname === '/signup' ||
+    location.pathname === '/recover';
   // Public FL and recipient share routes render bare: no sidebar, no auth redirect.
   const onBareRoute =
     location.pathname === '/fl/live' ||

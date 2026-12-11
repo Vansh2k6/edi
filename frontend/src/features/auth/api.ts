@@ -190,6 +190,37 @@ export function changePassword(oldPassword: string, newPassword: string) {
   });
 }
 
+export function forgotPassword(email: string) {
+  return call<{ message: string; dev_otp: string | null }>('/password/forgot', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function resetPassword(email: string, otpCode: string, newPassword: string) {
+  return call<{ reset: boolean }>('/password/reset', {
+    method: 'POST',
+    body: JSON.stringify({ email, otp_code: otpCode, new_password: newPassword }),
+  });
+}
+
+export function getRecoveryBackup() {
+  return call<{ wrapped_kek_b64: string; iv_b64: string }>('/recovery-backup');
+}
+
+export function recoverVault(input: {
+  new_wrapped_kek_b64: string;
+  new_kdf_params: unknown;
+  new_salt_b64: string;
+  new_recovery_wrapped_b64: string;
+  new_recovery_iv_b64: string;
+}) {
+  return call<{ recovered: boolean }>('/recover-vault', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
 export function updateProfile(input: { name?: string; mobile?: string }) {
   return call<MeResponse>('/me', {
     method: 'PATCH',

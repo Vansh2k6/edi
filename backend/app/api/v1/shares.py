@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, Request
 
 from app.api.deps import require_user
-from app.api.schemas_shares import ShareCreateIn
+from app.api.schemas_shares import ShareCreateIn, ShareUpdateIn
 from app.core import config
 from app.core.envelope import envelope
 from app.core.errors import ApiError
@@ -55,19 +55,61 @@ def _link_not_found() -> ApiError:
     return ApiError("NOT_FOUND", _LINK_UNAVAILABLE)
 
 
+def _device_name(request: Request) -> str:
+    explicit = " ".join((request.headers.get("X-Device-Name") or "").split())
+    if explicit:
+        return explicit[:80]
+    ua = (request.headers.get("User-Agent") or "").strip()
+    if not ua:
+        return "Unknown device"
+    low = ua.lower()
+    if "curl/" in low:
+        return "Terminal (curl)"
+    if "python-httpx" in low or "python-requests" in low or "urllib" in low:
+        return "Simulated PC (Python)"
+    os_name = (
+        "Windows PC" if "windows" in low
+        else "macOS" if "macintosh" in low or "mac os" in low
+        else "Linux PC" if "linux" in low
+        else "iPhone/iPad" if "iphone" in low or "ipad" in low
+        else "Android" if "android" in low
+        else ""
+    )
+    browser = (
+        "Edge" if "edg/" in low
+        else "Chrome" if "chrome/" in low
+        else "Firefox" if "firefox/" in low
+        else "Safari" if "safari/" in low
+        else ""
+    )
+    if os_name and browser:
+        return f"{os_name} · {browser}"
+    if os_name or browser:
+        return os_name or browser
+    return ua[:80]
+
+
 def _status_of(share: dict, now: str) -> str:
     if share.get("revoked_at"):
         return "revoked"
+    if share.get("access_mode") == "one_time" and share.get("consumed_at"):
+        return "consumed"
     return "active" if share["expires_at"] > now else "expired"
 
 
 def _owner_view(share: dict, now: str) -> dict:
     return {
         "share_id": share["share_id"],
+        "data_ids": list(share.get("data_ids") or []),
         "permission_type": share["permission_type"],
+        "recipient_label": share.get("recipient_label"),
+        "access_mode": share.get("access_mode", "unlimited"),
         "expires_at": share["expires_at"],
         "revoked_at": share.get("revoked_at"),
+        "consumed_at": share.get("consumed_at"),
         "access_count": share["access_count"],
+        "last_device": share.get("last_device"),
+        "last_accessed_at": share.get("last_accessed_at"),
         "item_count": share["item_count"],
         "created_at": share["created_at"],
         "status": _status_of(share, now),
@@ -121,6 +163,8 @@ def create_share(
             owner_id=user_id,
             share_key_hash=body.share_key_hash,
             permission_type=body.permission_type,
+            recipient_label=body.recipient_label,
+            access_mode=body.access_mode,
             expires_at=expires_at,
             items=[
                 {"data_id": it.data_id, "rewrapped_dek_b64": it.rewrapped_dek_b64}
@@ -153,6 +197,42 @@ def share_detail(share_id: str, request: Request, user_id: str = Depends(require
     _rate(request, "default", user_id)
     share = _owned_share(share_id, user_id)
     return envelope({**_owner_view(share, _now()), "items": share["items"]})
+
+
+@router.patch("/{share_id}")
+def update_share(
+    share_id: str,
+    body: ShareUpdateIn,
+    request: Request,
+    user_id: str = Depends(require_user),
+):
+    """Toggle access_mode (`one_time` <-> `unlimited`), recipient_label, or expiry."""
+    _rate(request, "default", user_id)
+    share = _owned_share(share_id, user_id)
+    if share.get("revoked_at"):
+        raise ApiError("VALIDATION_ERROR", "Cannot update a revoked share")
+
+    fields: dict = {}
+    if body.access_mode is not None:
+        fields["access_mode"] = body.access_mode
+    if "recipient_label" in body.model_fields_set:
+        fields["recipient_label"] = body.recipient_label
+    if body.expires_in_hours is not None:
+        fields["expires_at"] = (
+            datetime.now(UTC) + timedelta(hours=body.expires_in_hours)
+        ).isoformat()
+
+    updated = share_store.update_owned(share_id, user_id, **fields)
+    if not updated:
+        raise ApiError("NOT_FOUND", "Share not found")
+    emit_audit(
+        user_id,
+        "share.update",
+        share_id,
+        request=request,
+        payload={"access_mode": updated.get("access_mode")},
+    )
+    return envelope(_owner_view(updated, _now()))
 
 
 @router.delete("/{share_id}")
@@ -204,6 +284,8 @@ def public_access(share_id: str, request: Request):
         {
             "share_id": share["share_id"],
             "permission_type": share["permission_type"],
+            "access_mode": share.get("access_mode", "unlimited"),
+            "recipient_label": share.get("recipient_label"),
             "expires_at": share["expires_at"],
             "items": items,
         }
@@ -230,8 +312,20 @@ def public_download(share_id: str, data_id: str, request: Request):
     if blob is None:
         raise _link_not_found()
 
-    share_store.increment_access(share_id)
-    emit_audit(share["owner_id"], "share.access", share_id, request=request)
+    device = _device_name(request)
+    share_store.record_access(
+        share_id,
+        device,
+        _now(),
+        consume=(share.get("access_mode") == "one_time"),
+    )
+    emit_audit(
+        share["owner_id"],
+        "share.access",
+        share_id,
+        request=request,
+        payload={"device": device},
+    )
     return envelope(
         {
             "data_id": record["data_id"],

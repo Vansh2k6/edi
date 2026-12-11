@@ -456,21 +456,31 @@ class SupabaseShareStore(_PgBase):
             "owner_id": fields["owner_id"],
             "share_key_hash": fields["share_key_hash"],
             "permission_type": fields.get("permission_type", "read"),
+            "recipient_label": fields.get("recipient_label"),
+            "access_mode": fields.get("access_mode", "unlimited"),
             "expires_at": fields["expires_at"],
             "revoked_at": fields.get("revoked_at"),
+            "consumed_at": fields.get("consumed_at"),
             "access_count": int(fields.get("access_count") or 0),
+            "last_device": fields.get("last_device"),
+            "last_accessed_at": fields.get("last_accessed_at"),
             "created_at": fields.get("created_at") or _now_iso(),
         }
         try:
             await self._run(
                 "INSERT INTO share (share_id, owner_id, share_key_hash, "  # noqa: S608
-                "permission_type, expires_at, revoked_at, access_count, created_at) "
-                "VALUES (:s, :o, :h, :p, :e, :r, :a, :c)",
+                "permission_type, recipient_label, access_mode, expires_at, "
+                "revoked_at, consumed_at, access_count, last_device, "
+                "last_accessed_at, created_at) "
+                "VALUES (:s, :o, :h, :p, :rl, :am, :e, :r, :ca, :a, :ld, :la, :c)",
                 {
                     "s": share_id, "o": record["owner_id"],
                     "h": record["share_key_hash"], "p": record["permission_type"],
+                    "rl": record["recipient_label"], "am": record["access_mode"],
                     "e": record["expires_at"], "r": record["revoked_at"],
-                    "a": record["access_count"], "c": record["created_at"],
+                    "ca": record["consumed_at"], "a": record["access_count"],
+                    "ld": record["last_device"], "la": record["last_accessed_at"],
+                    "c": record["created_at"],
                 },
             )
             for it in items:
@@ -494,7 +504,11 @@ class SupabaseShareStore(_PgBase):
                     "Best-effort cleanup failed for share %s", share_id
                 )
             raise
-        return {**record, "item_count": len(items)}
+        return {
+            **record,
+            "data_ids": [it["data_id"] for it in items],
+            "item_count": len(items),
+        }
 
     async def _items(self, share_id: str) -> list[dict]:
         rows = await self._run(
@@ -505,12 +519,24 @@ class SupabaseShareStore(_PgBase):
 
     async def _list_owned(self, owner_id: str) -> list[dict]:
         rows = await self._run(
-            "SELECT s.*, COUNT(i.data_id) AS item_count FROM share s "
-            "LEFT JOIN share_item i ON i.share_id = s.share_id "
-            "WHERE s.owner_id = :o GROUP BY s.share_id ORDER BY s.created_at DESC",
+            "SELECT * FROM share WHERE owner_id = :o ORDER BY created_at DESC",
             {"o": owner_id},
         )
-        return [dict(r._mapping) for r in rows]  # noqa: SLF001
+        item_rows = await self._run(
+            "SELECT si.share_id, si.data_id FROM share_item si "
+            "JOIN share s ON s.share_id = si.share_id WHERE s.owner_id = :o",
+            {"o": owner_id},
+        )
+        by_share: dict[str, list[str]] = {}
+        for ir in item_rows:
+            m = ir._mapping  # noqa: SLF001
+            by_share.setdefault(m["share_id"], []).append(m["data_id"])
+        out: list[dict] = []
+        for r in rows:
+            rec = dict(r._mapping)  # noqa: SLF001
+            dids = by_share.get(rec["share_id"], [])
+            out.append({**rec, "data_ids": dids, "item_count": len(dids)})
+        return out
 
     async def _get_owned(self, share_id: str, owner_id: str) -> dict | None:
         rows = await self._run(
@@ -521,7 +547,12 @@ class SupabaseShareStore(_PgBase):
             return None
         record = dict(rows[0]._mapping)  # noqa: SLF001 - owner-scoped
         items = await self._items(share_id)
-        return {**record, "items": items, "item_count": len(items)}
+        return {
+            **record,
+            "items": items,
+            "data_ids": [it["data_id"] for it in items],
+            "item_count": len(items),
+        }
 
     async def _revoke(self, share_id: str, owner_id: str, revoked_at: str) -> bool:
         rows = await self._run(
@@ -534,7 +565,7 @@ class SupabaseShareStore(_PgBase):
     async def _get_active(self, share_id: str, proof_hex: str, now: str) -> dict | None:
         rows = await self._run(
             "SELECT * FROM share WHERE share_id = :s "
-            "AND revoked_at IS NULL AND expires_at > :n",
+            "AND revoked_at IS NULL AND consumed_at IS NULL AND expires_at > :n",
             {"s": share_id, "n": now},
         )
         if not rows:
@@ -551,6 +582,47 @@ class SupabaseShareStore(_PgBase):
             "UPDATE share SET access_count = access_count + 1 WHERE share_id = :s",
             {"s": share_id},
         )
+
+    async def _update_owned(self, share_id: str, owner_id: str, fields: dict) -> dict | None:
+        existing = await self._get_owned(share_id, owner_id)
+        if not existing or existing.get("revoked_at") is not None:
+            return None
+        sets: list[str] = []
+        params: dict = {"s": share_id, "o": owner_id}
+        if "access_mode" in fields:
+            sets.append("access_mode = :am")
+            sets.append("consumed_at = NULL")
+            params["am"] = fields["access_mode"]
+        if "recipient_label" in fields:
+            sets.append("recipient_label = :rl")
+            params["rl"] = fields["recipient_label"]
+        if "expires_at" in fields:
+            sets.append("expires_at = :ex")
+            params["ex"] = fields["expires_at"]
+        if sets:
+            await self._run(
+                f"UPDATE share SET {', '.join(sets)} "  # noqa: S608
+                "WHERE share_id = :s AND owner_id = :o AND revoked_at IS NULL",
+                params,
+            )
+        return await self._get_owned(share_id, owner_id)
+
+    async def _record_access(
+        self, share_id: str, device_name: str, accessed_at: str, consume: bool
+    ) -> None:
+        if consume:
+            await self._run(
+                "UPDATE share SET access_count = access_count + 1, "
+                "last_device = :d, last_accessed_at = :a, consumed_at = :a "
+                "WHERE share_id = :s",
+                {"s": share_id, "d": device_name, "a": accessed_at},
+            )
+        else:
+            await self._run(
+                "UPDATE share SET access_count = access_count + 1, "
+                "last_device = :d, last_accessed_at = :a WHERE share_id = :s",
+                {"s": share_id, "d": device_name, "a": accessed_at},
+            )
 
     # --- Protocol surface ---------------------------------------------------
     def create(self, **fields) -> dict:
@@ -570,6 +642,16 @@ class SupabaseShareStore(_PgBase):
 
     def increment_access(self, share_id: str) -> None:
         self._bridge.run_fn(lambda: self._increment_access(share_id))
+
+    def update_owned(self, share_id: str, owner_id: str, **fields) -> dict | None:
+        return self._bridge.run_fn(lambda: self._update_owned(share_id, owner_id, fields))
+
+    def record_access(
+        self, share_id: str, device_name: str, accessed_at: str, consume: bool
+    ) -> None:
+        self._bridge.run_fn(
+            lambda: self._record_access(share_id, device_name, accessed_at, consume)
+        )
 
     async def _delete_owned(self, owner_id: str) -> int:
         rows = await self._run("SELECT share_id FROM share WHERE owner_id = :o", {"o": owner_id})
