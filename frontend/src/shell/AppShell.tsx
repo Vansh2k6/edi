@@ -11,7 +11,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 
 import { AmbientBackground } from '../components/AmbientBackground';
 import { useLiveSession } from '../features/auth/session';
-import { Sidebar } from './Sidebar';
+import { Sidebar, MobileTabBar } from './Sidebar';
 import { TopBar } from './TopBar';
 import './shell.css';
 
@@ -74,6 +74,7 @@ export default function AppShell() {
             <Outlet />
           </main>
         </div>
+        <MobileTabBar isAdmin={me.role === 'admin'} />
       </div>
     </>
   );

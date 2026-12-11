@@ -192,10 +192,65 @@
 }
 
 @media (max-width: 720px) {
-  .files-table th:nth-child(4),
-  .files-table td:nth-child(4),
-  .files-table th:nth-child(6),
-  .files-table td:nth-child(6) {
+  /* Card tables (12.2): rows become stacked cards, thead hidden. */
+  .files-card {
+    overflow-x: visible;
+    background: transparent;
+    box-shadow: none;
+  }
+  .files-table,
+  .files-table tbody,
+  .files-table tr,
+  .files-table td {
+    display: block;
+    width: 100%;
+  }
+  .files-table {
+    table-layout: auto;
+  }
+  .files-table thead {
     display: none;
+  }
+  .files-table tr {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    padding: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+  .files-table td {
+    border-bottom: none;
+    padding: var(--space-1) 0;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+  .files-table th:last-child,
+  .files-table td:last-child {
+    width: 100%;
+  }
+  .files-table td .btn {
+    min-height: 44px;
+  }
+  /* Bottom-sheet upload (12.2). */
+  .modal-scrim {
+    align-items: flex-end;
+    justify-content: stretch;
+  }
+  .modal {
+    width: 100%;
+    max-height: 92dvh;
+    overflow-y: auto;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+  }
+  .field input,
+  .field select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .modal-actions .btn {
+    min-height: 44px;
   }
 }

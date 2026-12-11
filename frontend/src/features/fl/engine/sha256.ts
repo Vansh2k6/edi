@@ -1,6 +1,6 @@
 /**
- * Pure-JS SHA-256 (~small, no WebCrypto). The /fl/live and /fl/node routes
- * must work over plain HTTP, where crypto.subtle does not exist
+ * Pure-JS SHA-256 (~small, no Web Crypto API). The /fl/live and /fl/node routes
+ * must work over plain HTTP, where the browser crypto API does not exist
  * (FL_ARCHITECTURE.md 12.1). The admin ledger verifier reuses this too, so
  * the check runs identically in every role.
  *

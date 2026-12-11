@@ -40,6 +40,19 @@ export interface WeightsIn {
   t: string;
 }
 
+/** Phase 5 secagg: a masked vector. Plain per-node weights never exist here. */
+export interface MaskedIn {
+  round: number;
+  nodeId: string;
+  masked: number[];
+  n: number;
+  metrics: { trainLoss: number; globalMaeOnLocalVal: number };
+  bytes: number;
+  frameSha256: string;
+  ledgerI: number | null;
+  t: string;
+}
+
 export interface Aggregated {
   round: number;
   w: number[];
@@ -97,6 +110,8 @@ export interface ArtifactInfo {
 export type AdminEvent =
   | { type: 'weights_out'; data: WeightsOut }
   | { type: 'weights_in'; data: WeightsIn }
+  | { type: 'masked_in'; data: MaskedIn }
+  | { type: 'round_dropped_secagg'; data: { round: number; reason: string; missing: string[] } }
   | { type: 'aggregated'; data: Aggregated }
   | { type: 'session_created'; data: { config: Record<string, unknown>; status: string } }
   | { type: 'session_started'; data: { config: Record<string, unknown>; status: string } }
@@ -115,6 +130,8 @@ export interface AdminState {
   ceilingWeights: number[] | null;
   nodes: Record<string, NodeInfo>;
   weightsIn: WeightsIn[];
+  maskedIn: MaskedIn[];
+  droppedRounds: { round: number; reason: string; missing: string[] }[];
   weightsOut: WeightsOut[];
   aggregated: Aggregated[];
   /** Per-round federated metric series, keyed by round number. */
@@ -135,6 +152,8 @@ export const initialAdminState: AdminState = {
   ceilingWeights: null,
   nodes: {},
   weightsIn: [],
+  maskedIn: [],
+  droppedRounds: [],
   weightsOut: [],
   aggregated: [],
   fedSeries: [],
@@ -218,6 +237,35 @@ export function parseAdminEvent(frame: unknown): AdminEvent | null {
         },
       };
     }
+    case 'masked_in': {
+      const mm = (d.metrics && typeof d.metrics === 'object' ? d.metrics : {}) as Record<string, unknown>;
+      return {
+        type,
+        data: {
+          round: num(d.round),
+          nodeId: str(d.node_id, str(d.nodeId)),
+          masked: Array.isArray(d.masked) ? (d.masked as unknown[]).map((x) => num(x)) : [],
+          n: num(d.n),
+          metrics: {
+            trainLoss: num(mm.train_loss, num(mm.trainLoss)),
+            globalMaeOnLocalVal: num(mm.global_mae_on_local_val, num(mm.globalMaeOnLocalVal)),
+          },
+          bytes: num(d.bytes),
+          frameSha256: str(d.frame_sha256, str(d.frameSha256)),
+          ledgerI: typeof d.ledger_i === 'number' ? d.ledger_i : null,
+          t,
+        },
+      };
+    }
+    case 'round_dropped_secagg':
+      return {
+        type,
+        data: {
+          round: num(d.round),
+          reason: str(d.reason),
+          missing: Array.isArray(d.missing) ? (d.missing as unknown[]).map(String) : [],
+        },
+      };
     case 'aggregated': {
       const fc = (d.fedavg_check && typeof d.fedavg_check === 'object' ? d.fedavg_check : null) as
         | Record<string, unknown>
@@ -440,6 +488,25 @@ export function adminReducer(state: AdminState, event: AdminEvent): AdminState {
         wireFrames: [...state.wireFrames, frame].slice(-500),
       };
     }
+    case 'masked_in': {
+      const node = state.nodes[event.data.nodeId];
+      return {
+        ...state,
+        maskedIn: [...state.maskedIn, event.data],
+        nodes: node
+          ? { ...state.nodes, [event.data.nodeId]: { ...node, messagesIn: node.messagesIn + 1, bytesIn: node.bytesIn + event.data.bytes, lastSeenRound: event.data.round } }
+          : state.nodes,
+      };
+    }
+    case 'round_dropped_secagg':
+      return {
+        ...state,
+        droppedRounds: [...state.droppedRounds, event.data],
+        violations: [
+          ...state.violations,
+          { round: event.data.round, nodeId: event.data.missing.join(', ') || 'secagg', code: 'ROUND_DROPPED_SECAGG', bytes: 0, kind: 'skipped' as const, t: new Date().toISOString() },
+        ],
+      };
     case 'aggregated':
       return {
         ...state,

@@ -262,8 +262,14 @@ function UploadModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
           <input
             ref={inputRef}
             type="file"
+            capture="environment"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
+          {file && file.size > 15 * 1024 * 1024 ? (
+            <span className="field-hint warn">
+              This file is over 15 MB. Upload may be slow on a phone.
+            </span>
+          ) : null}
         </label>
 
         <label className="field">

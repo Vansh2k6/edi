@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { clearAuth, getAuth, getMe, type MeResponse } from '../../auth/api';
+import { MaskedView } from '../components/MaskedView';
 import { FedAvgVerifier } from '../components/FedAvgVerifier';
 import { NodeCards } from '../components/NodeCards';
 import { PrivacyLedgerPanel } from '../components/PrivacyLedger';
@@ -321,6 +322,14 @@ function AdminConsoleInner({ ownerId }: { ownerId: string }) {
       <section aria-label="Transfer ledger" className="fl-panel">
         <h3>Transfer ledger</h3>
         <TransferLedger entries={ledgerEntries} head={state.ledgerHead} />
+      </section>
+      <section aria-label="Masked view" className="fl-panel">
+        <h3>Masked view (Phase 5)</h3>
+        <MaskedView
+          maskedIn={state.maskedIn}
+          aggregated={state.aggregated}
+          secaggOn={state.config?.secagg === true || state.maskedIn.length > 0}
+        />
       </section>
       <section aria-label="FedAvg verifier" className="fl-panel">
         <h3>FedAvg verifier</h3>

@@ -1,4 +1,10 @@
-/** Privacy ledger panel: what crossed the network vs what stayed (7.3 + 1.4). */
+/** Privacy ledger panel: what crossed the network vs what stayed (7.3 + 1.5). */
+
+export const SECAGG_LINE =
+  'In masked-update mode, per-node weights are unavailable to this console: the coordinator never receives them. You see masked vectors and the summed result only.';
+
+export const SECAGG_LIMITS =
+  'Teaching simulation limits: keys are relayed through the coordinator unauthenticated, so a malicious coordinator could man-in-the-middle the key exchange. Any missing masked update drops that round. This is not production cryptography.';
 
 export const PRIVACY_PROVES =
   'This proves record-shaped payloads cannot pass the checks, and wrong-round, duplicate and wildly out-of-range updates cannot enter the aggregate.';
@@ -33,7 +39,10 @@ export function PrivacyLedgerPanel() {
       <p>{PRIVACY_PROVES}</p>
       <h4>What this does not prove</h4>
       <p>{PRIVACY_NOT_PROVES}</p>
-      <h4>What \u201Chidden from nodes\u201D means</h4>
+      <h4>Masked-update mode (Phase 5)</h4>
+      <p>{SECAGG_LINE}</p>
+      <p>{SECAGG_LIMITS}</p>
+      <h4>What "hidden from nodes" means</h4>
       <p>
         A node needs the global model to train, so its device necessarily holds those numbers. The node screen does
         not display them, and the server never sends a node anyone else\u2019s weights. A person with developer tools
