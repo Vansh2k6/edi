@@ -31,4 +31,11 @@ describe('design tokens', () => {
   it('defines the ceremony surface', () => {
     expect(css).toContain('--color-ceremony: #0E0E0E');
   });
+
+  it('defines the four FL node series tokens (10.3)', () => {
+    expect(css).toContain('--series-1: #4F7CAC');
+    expect(css).toContain('--series-2: #7A6AA6');
+    expect(css).toContain('--series-3: #3E8C84');
+    expect(css).toContain('--series-4: #B07A3F');
+  });
 });

@@ -40,6 +40,19 @@ Phase 1 (FL core, headless) — 2026-12-11.
 
 Category mix, share probabilities, `k`, `p_mis`, `p_long`, `sigma` and row counts are unchanged from §5.4.
 
+## Phase 3 (admin console, receipts UI, audience view) — 2026-12-11
+
+| # | Date | Decision | Reason | Before → After |
+|---|---|---|---|---|
+| 12 | 2026-12-11 | **Phase 2 backend is absent from this checkout.** No `backend/app/api/v1/fl.py`, no `app/services/fl/`, no `/ws/admin|node|public` routes exist (only the Phase 1 `fl/privacyfl` core). Checkpoint A (A6–A10, A13) therefore could not be re-verified here. | The frontend was built against the documented contract (FL_ARCHITECTURE §10.2/§14, `projection.py` allow-lists) and fails closed with a clear error when the REST/WS endpoints do not exist. No wire, projection or coordinator code was touched. | live session expected → UI ready, backend pending |
+| 13 | 2026-12-11 | No new admin event field was needed. `project_admin` already carries every field the console renders (`weights_in/out`, `aggregated`, `metrics` incl. `baselines`/`per_node`, `ceiling_weights`, violations). | §10.2 catalog is complete for Phase 3. | — |
+| 14 | 2026-12-11 | Admin identity is read via `getAuth`/`getMe` from `auth/api.ts` only — not via `auth/session.ts`. | `session.ts` pulls the vault crypto graph (WebCrypto) into the FL chunk, which would break the `/fl/live` + `/fl/node` no-WebCrypto rule and the bundle budget. The token and me-shape are identical. | shared session hook → auth-api only |
+| 15 | 2026-12-11 | Added `qrcode-generator@^1.4.4`, lazy-loaded inside `JoinQrPanel` (admin chunk only). | §12.1 allows one tiny lazy QR library. It lands in its own 8.1 KB gzip chunk. | no QR → lazy QR |
+| 16 | 2026-12-11 | The pure-JS SHA-256 (`engine/sha256.ts`) is shared by the admin ledger verifier and the node/audience graph. | One implementation, pinned by vectors, so the chain check and Phase 4 model-hash check agree byte-for-byte. | — |
+| 17 | 2026-12-11 | `--series-1..4` added to `tokens.css` and pinned in `tokens.test.ts`. | Required by §10.3 colour rule; nodes also carry labels + marker shapes. | 0 series tokens → 4 |
+| 18 | 2026-12-11 | FL chunk measured: **31.3 KB gzipped total** (AdminConsole 8.4 + qrcode 8.1 + JoinQrPanel 4.8 + fl shared 3.7 + NodePage 2.1 + LabPage 2.1 + LivePage 1.3 + usePublicStream 0.9). Main bundle index gzip 202.2 KB with **zero** FL strings (grep-verified); FL is fully code-split behind `React.lazy`. | Gate G3 budget: FL ≤ 60 KB gz ✓; main growth ≤ 5% ✓ (no FL code in main). | within budget |
+| 19 | 2026-12-11 | The tab test mounts the exported `AdminTabs` component (the real nav from `AdminConsole`) rather than a re-implementation. | Tests must cover production code, not a copy. | copy → real component |
+
 ## Note on the artifact key
 
 `FL_ARTIFACT_KEY` is read from the environment. If it is unset, `artifact.py` generates an

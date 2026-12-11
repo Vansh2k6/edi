@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 
 const SRC = resolve(import.meta.dirname, '..');
 const ROOTS = [
-  join(SRC, 'features', 'fl', 'LivePage.tsx'),
-  join(SRC, 'features', 'fl', 'NodePage.tsx'),
+  join(SRC, 'features', 'fl', 'public', 'LivePage.tsx'),
+  join(SRC, 'features', 'fl', 'node', 'NodePage.tsx'),
 ];
 
 const IMPORT_RE = /(?:from\s*|import\s*)['"]([^'"]+)['"]/g;
@@ -46,6 +46,35 @@ describe('FL bare routes', () => {
       }
     }
     expect(seen.size).toBeGreaterThanOrEqual(ROOTS.length);
+  });
+
+  it('/fl/live and /fl/node graphs import no WebCrypto user modules', () => {
+    const seen = new Set<string>();
+    const stack = [...ROOTS];
+    const WEBCRYPTO_MODULES = [
+      /crypto\/vault-keys/,
+      /crypto\/aes/,
+      /crypto\/kdf/,
+      /hash-wasm/,
+    ];
+    while (stack.length > 0) {
+      const file = stack.pop() as string;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const code = readFileSync(file, 'utf-8');
+      for (const re of WEBCRYPTO_MODULES) {
+        expect(code, `${file} imports a WebCrypto module (${re})`).not.toMatch(re);
+      }
+      expect(code, `${file} uses crypto.subtle`).not.toMatch(/crypto\.subtle/);
+      for (const spec of importsOf(code)) {
+        const local = resolveLocal(file, spec);
+        if (local) stack.push(local);
+      }
+    }
+    // The graph must actually reach the state modules (not vacuous).
+    const joined = [...seen].join(' ');
+    expect(joined).toContain('publicState.ts');
+    expect(joined).toContain('nodeState.ts');
   });
 
   it('AppShell renders /fl/live and /fl/node bare', () => {

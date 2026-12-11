@@ -38,6 +38,14 @@
   --color-risk-critical-tint: #FCE9EA;
   --color-info: #5B8DEF;
 
+  /* FL node series (FL_ARCHITECTURE.md 10.3) — four muted tokens. Nodes are
+     also distinguished by label and marker shape, never by colour alone.
+     Lime (--color-accent) is reserved for the global model / verified state. */
+  --series-1: #4F7CAC;
+  --series-2: #7A6AA6;
+  --series-3: #3E8C84;
+  --series-4: #B07A3F;
+
   /* Radii */
   --radius-sm: 6px;
   --radius-md: 10px;
