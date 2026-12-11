@@ -5,6 +5,7 @@ import Login from './features/auth/Login';
 import Signup from './features/auth/Signup';
 import { useLiveSession } from './features/auth/session';
 import DashboardPage from './features/dashboard/DashboardPage';
+import RiskPage from './features/risk/RiskPage';
 import RecipientSharePage from './features/sharing/RecipientSharePage';
 import SharingPage from './features/sharing/SharingPage';
 import FilesPage from './features/vault/FilesPage';
@@ -62,8 +63,8 @@ export default function App() {
         <Route path="/vault/files" element={<FilesPage />} />
         <Route path="/sharing" element={<SharingPage />} />
         <Route path="/share/:shareId" element={<RecipientSharePage />} />
-        <Route path="/consent" element={<Placeholder title="Consent — Phase 8" />} />
-        <Route path="/risk" element={<Placeholder title="Risk — Phase 6" />} />
+        <Route path="/consent" element={<Navigate to="/sharing" replace />} />
+        <Route path="/risk" element={<RiskPage />} />
         <Route path="/audit" element={<Placeholder title="Audit — Phase 5" />} />
         <Route path="/alerts" element={<Placeholder title="Alerts — Phase 5" />} />
         <Route path="/settings" element={<Placeholder title="Settings" />} />

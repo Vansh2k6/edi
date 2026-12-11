@@ -4,7 +4,6 @@ const PRIMARY = [
   { to: '/vault', label: 'Dashboard', glyph: '◎' },
   { to: '/vault/files', label: 'Files', glyph: '▤' },
   { to: '/sharing', label: 'Sharing', glyph: '⇄' },
-  { to: '/consent', label: 'Consent', glyph: '✓' },
   { to: '/risk', label: 'Risk', glyph: '◔' },
   { to: '/audit', label: 'Audit', glyph: '≡' },
   { to: '/alerts', label: 'Alerts', glyph: '!' },

@@ -131,12 +131,12 @@
 
 ## Phase 6 — Privacy risk engine
 
-- [ ] **T6.1 Rule engine (pure function)** · P0 · M · deps T1.1 · [ADR-007]
+- [x] **T6.1 Rule engine (pure function)** · P0 · M · deps T1.1 · [ADR-007]
   - AC: implements ARCH §19.1 exactly, thresholds §19.2; table-driven tests at every boundary (29.9/30.0, 59.9/60.0, 79.9/80.0), cap at 100, age ratio cap 1.5, share tiers 0/1/2–4/5+; recommendation text per category.
-- [ ] **T6.2 `score_risk` job + triggers** · P0 · M · deps T6.1 · G-09
-  - AC: runs after classification **and** on share create/revoke/expiry, category override, and daily (age changes); writes `TBL_PRIVACY_RISK_ASSESSMENT`; `rescan` endpoint returns 202 + job id.
-- [ ] **T6.3 Risk endpoints + UI** · P0 · M · deps T6.2
-  - AC: §6.5 endpoints; `/risk` page (gauge, distribution, high-risk table, recommendations); file-detail risk card shows scoring mode badge and, when dual, rule/ML/combined side by side.
+- [~] **T6.2 `score_risk` job + triggers** · P0 · M · deps T6.1 · G-09
+  - AC: runs synchronously on upload, share create/revoke, classification override, and `POST /api/v1/risk/rescan` (202); Celery Beat daily sweep + `TBL_PRIVACY_RISK_ASSESSMENT` persistence deferred to worker setup.
+- [~] **T6.3 Risk endpoints + UI** · P0 · M · deps T6.2
+  - AC: §6.5 endpoints (`/risk/summary`, `/risk/scores`, `/risk/scores/{data_id}`, `/risk/rescan`), `/risk` page (overall score, distribution, high-risk table, factor breakdown, recommendations, demo FL dual-mode preview when vault empty or toggled); file-detail `/vault/files/{id}` risk card pending T3.8.
 - [ ] **T6.4 Retention defaults** · P1 · S · deps T3.5
   - AC: category default retention (§20.1) copied onto each file at upload; used by age ratio.
 
@@ -168,7 +168,7 @@
 - [ ] **T8.1 Application registry & authentication (admin)** · P1 · S · deps T1.8 · [ADR-010, ADR-021]
   - AC: `POST/GET/DELETE /api/v1/admin/applications`; application registration with name, org, security rating; API keys hashed at rest; deregistration immediately revokes all associated consent grants.
 - [ ] **T8.2 Application access requests & consent grants** · P0 · M · deps T4.1, T8.1 · [ADR-009, ADR-010, ADR-021]
-  - AC: `POST /api/v1/consent/requests` (app submits request), `GET /api/v1/consent/requests` (user retrieves pending requests), `POST /api/v1/consent/grants` (user approves, browser re-wraps DEKs with app grant key); history table populated; `DELETE /api/v1/consent/grants/{id}` immediately revokes grant; UI on `/consent`.
+  - AC: `POST /api/v1/consent/requests` (app submits request), `GET /api/v1/consent/requests` (user retrieves pending requests), `POST /api/v1/consent/grants` (user approves, browser re-wraps DEKs with app grant key); history table populated; `DELETE /api/v1/consent/grants/{id}` immediately revokes grant; UI under `/sharing` (App Consent tab).
 - [ ] **T8.3 Application data access execution gateway** · P0 · M · deps T8.2, T3.5 · [ADR-021] · SEC-10
   - AC: `POST /api/v1/consent/app/token` (exchanges API key + grant_id for scoped `grant_token`); `GET /api/v1/consent/app/data` (returns permitted file metadata + rewrapped DEKs); `GET /api/v1/consent/app/data/{data_id}` streams permitted encrypted blob. Backend verifies active consent before streaming; revoked grant returns 403 `CONSENT_REVOKED`.
 - [ ] **T8.4 Admin core & identity verification** · P1 · M · deps T1.8, T5.4

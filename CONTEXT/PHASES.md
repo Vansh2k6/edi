@@ -235,7 +235,7 @@ flowchart TD
 * **Architecture References:** `ARCHITECTURE (1).md` §6.4, §20, §23; `DECISION.md` ADR-012, ADR-021; `PRD (2).md` §5.4, §5.7.
 * **Mapped Tasks:**
   * `T8.1` Third-party application registry & API key authentication (P1)
-  * `T8.2` Consent request submission & user approval flow on `/consent` (P0)
+  * `T8.2` Consent request submission & user approval flow under `/sharing` (App Consent tab) (P0)
   * `T8.3` Application scoped data retrieval gateway (`POST /app/token`, `GET /app/data/{id}`) (P0)
   * `T8.4` Admin user management & manual ID verification (P1)
   * `T8.5` Crypto-shredding account & file erasure workflow (P0)
@@ -281,7 +281,7 @@ flowchart TD
 | **M1: The Encrypted Vault**<br/>*(After Phase 3)* | Phases 0–3 Complete | User signs up with TOTP MFA, derives key from master passphrase, downloads base58 recovery key, uploads documents encrypted in-browser. Inspecting network logs proves the server sees zero plaintext. |
 | **M2: Sharing & Auditability**<br/>*(After Phase 5)* | Phases 4–5 Complete | User shares a medical record via link with 1-hour expiry. Recipient decrypts via hash fragment. User clicks "Revoke", link dies immediately. User opens Audit Trail to verify every action is hash-chained. |
 | **M3: Privacy AI & Federated Learning**<br/>*(After Phase 7)* | Phases 6–7 Complete | File detail displays privacy risk score. Admin launches simulated FL session across 3 Docker nodes. Network logs prove only gradients move. Admin deploys model; risk engine switches to dual mode ($0.6 \times \text{Rule} + 0.4 \times \text{ML}$). |
-| **M4: Application Access & DPDP Erasure**<br/>*(After Phase 8)* | Phase 8 Complete | Simulated Banking app requests income docs. User approves on `/consent`. Bank fetches data with grant token. User revokes grant $\rightarrow$ app blocked. User clicks "Delete Account" $\rightarrow$ crypto-shredding permanently purges DEKs. |
+| **M4: Application Access & DPDP Erasure**<br/>*(After Phase 8)* | Phase 8 Complete | Simulated Banking app requests income docs. User approves under `/sharing` (App Consent). Bank fetches data with grant token. User revokes grant $\rightarrow$ app blocked. User clicks "Delete Account" $\rightarrow$ crypto-shredding permanently purges DEKs. |
 | **M5: Evaluator Ready**<br/>*(After Phase 9)* | All P0 Complete | Zero open critical pen test findings. Automated security suite (`make test-sec`) passes in front of evaluators. Honest limitations page clearly discloses boundaries. |
 
 ---

@@ -23,17 +23,21 @@ def fresh_app(monkeypatch):
     import app.api.deps as deps
     import app.api.v1 as v1
     import app.api.v1.auth as auth
+    import app.api.v1.risk as risk_api
     import app.api.v1.shares as shares
     import app.api.v1.vault as vault
     import app.main as main
+    import app.services.risk as risk_svc
     import app.store.container as container
     from app.core.ratelimit import limiter
 
     importlib.reload(container)
     importlib.reload(deps)
+    importlib.reload(risk_svc)
     importlib.reload(auth)
     importlib.reload(vault)
     importlib.reload(shares)
+    importlib.reload(risk_api)
     importlib.reload(v1)
     importlib.reload(main)
     limiter.reset()

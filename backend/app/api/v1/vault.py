@@ -20,6 +20,7 @@ from app.core import config
 from app.core.envelope import envelope
 from app.core.errors import ApiError
 from app.core.ratelimit import limiter
+from app.services.risk import rescan_user_files, score_rule
 from app.store.container import DATA_ID_RE, blobs, files, keys
 
 router = APIRouter(prefix="/vault", tags=["vault"])
@@ -104,6 +105,13 @@ async def upload(
     try:
         blobs.put(object_key, ciphertext)
         mismatch_flag = user_category != auto_category
+        initial = score_rule(
+            category=user_category,
+            active_shares=0,
+            age_days=0.0,
+            mismatch_flag=mismatch_flag,
+            has_long_expiry_share=False,
+        )
         record = files.create(
             owner_id=user_id,
             data_id=data_id,
@@ -119,8 +127,8 @@ async def upload(
             iv_b64=iv_b64,
             checksum_sha256=received_hash,
             status="active",
-            risk_score=40,  # provisional; Phase 6 rule engine replaces this
-            risk_category="medium",
+            risk_score=int(round(initial["rule_score"])),
+            risk_category=initial["risk_category"],
             uploaded_at=_now(),
             content_type="application/octet-stream",  # plaintext type not trusted
         )
@@ -291,4 +299,5 @@ def override_classification(
         category=body.user_category,
         mismatch_flag=mismatch,
     )
+    rescan_user_files(user_id, data_id=data_id)
     return envelope({"updated_classification": body.user_category, "mismatch_flag": mismatch})

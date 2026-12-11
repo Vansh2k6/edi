@@ -65,7 +65,7 @@ describe('AppShell (live session)', () => {
     setAuth({ userId: 'usr_1', accessToken: 'tok' });
     renderShell('/vault');
     await waitFor(() => expect(screen.getByText('Privacy Vault')).toBeInTheDocument());
-    for (const item of ['Dashboard', 'Files', 'Sharing', 'Consent', 'Risk', 'Audit', 'Alerts', 'Settings']) {
+    for (const item of ['Dashboard', 'Files', 'Sharing', 'Risk', 'Audit', 'Alerts', 'Settings']) {
       expect(screen.getByRole('link', { name: item })).toBeInTheDocument();
     }
     expect(screen.getByText('Sign out')).toBeInTheDocument();

@@ -136,8 +136,8 @@ This promise is only true under **ADR-002 Option A** (server never receives or r
 | Supabase Postgres store | ✅ Implemented | Six tables, idempotent DDL, sync-over-async bridge |
 | Supabase Storage blobs | ✅ Implemented | Private bucket via service-role REST |
 | In-memory store/blob fallback | ✅ Implemented | Default when env flags are unset |
-| Link sharing | 🟡 Planned (design + ADR) | `/sharing` placeholder; no endpoints, no tables |
-| Consent gateway | 🟡 Planned | `/consent` placeholder |
+| Link sharing | ✅ Implemented | `/sharing` (Link Shares tab), `/share/:shareId` recipient page, backend `/api/v1/shares/*` |
+| Consent gateway | 🟡 Planned | Consolidated into the `App Consent` tab under `/sharing` (`/consent` redirects to `/sharing`) |
 | Privacy risk rule engine | 🟡 Partial | Upload stores fixed `risk_score = 40`, `risk_category = "medium"`; UI chip thresholds exist |
 | Audit trail | 🟡 Planned | No table, no emitter, `/audit` placeholder |
 | Alerts | 🟡 Planned | `/alerts` placeholder |
@@ -1406,9 +1406,10 @@ The frontend mirrors the five names in `features/vault/categories.ts` and adds a
 | `/signup` | `features/auth/Signup` | ✅ Six-step ceremony |
 | `/vault` | `features/dashboard/DashboardPage` | ✅ Live stats + recent files + one-time overlay |
 | `/vault/files` | `features/vault/FilesPage` | ✅ Live list, upload modal, download |
-| `/sharing` | Placeholder | 🟡 Phase 4 |
-| `/consent` | Placeholder | 🟡 Phase 8 |
-| `/risk` | Placeholder | 🟡 Phase 6 |
+| `/sharing` | `features/sharing/SharingPage` | ✅ Link Shares + App Consent tab |
+| `/share/:shareId` | `features/sharing/RecipientSharePage` | ✅ Public bare recipient decrypt page |
+| `/consent` | Redirect → `/sharing` | — Standalone page removed; lives under Sharing |
+| `/risk` | `features/risk/RiskPage` | 🟡 Phase 6 (rule engine + `/api/v1/risk/*` + demo FL dual-mode preview) |
 | `/audit` | Placeholder | 🟡 Phase 5 |
 | `/alerts` | Placeholder | 🟡 Phase 5 |
 | `/settings` | Placeholder | 🟡 |
@@ -1821,7 +1822,7 @@ Error contract: revoked/expired → `403 FORBIDDEN` with code `CONSENT_REVOKED`;
 
 ### 16.6 UI (planned)
 
-`/consent` becomes the user's consent inbox: pending request cards (application, purpose, requested items, duration, security rating), Approve/Deny; active grants table with scope, permission, expiry, status, Revoke; tabs Active/Expired/Revoked; full history timeline. Approval shows an honest "Preparing keys…" phase while DEKs are re-wrapped client-side.
+The **App Consent** tab under `/sharing` hosts the user's consent inbox: pending request cards (application, purpose, requested items, duration, security rating), Approve/Deny; active grants table with scope, permission, expiry, status, Revoke; tabs Active/Expired/Revoked; full history timeline. Approval shows an honest "Preparing keys…" phase while DEKs are re-wrapped client-side.
 
 ---
 

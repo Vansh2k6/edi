@@ -589,12 +589,12 @@ Implemented via Redis sliding-window counters. `429` response includes `Retry-Af
 | "Override Category" button | secondary button | Opens category picker → `PATCH /vault/files/{data_id}/classification` |
 | Audit history section | collapsible list | Actions performed on this file (from audit trail, filtered by resource) |
 
-#### Page: `/consent` (Consent Management)
+#### Page: `/sharing` — App Consent Tab (consolidated from `/consent`)
 | Element | Type | Action |
 |---|---|---|
 | Active grants table | data table | Columns: Application, Specific Items Shared, Permission, Granted Date, Expiry, Status, Actions |
 | "Create Application Grant" button | primary button | Opens Application Consent Creation modal |
-| Per-row "View" button | icon button | Navigate to `/consent/{consent_id}` detail page |
+| Per-row "View" button | icon button | Navigate to `/sharing/consent/{consent_id}` or open grant detail drawer |
 | Per-row "Revoke" button | danger button | Confirmation → `DELETE /consent/grants/{consent_id}` (immediately revokes associated share link) |
 | Expired/revoked toggle | tab bar | Switch between Active / Expired / Revoked grants |
 | Consent history timeline | collapsible section | `GET /consent/history` — chronological log of all grant/revoke actions |

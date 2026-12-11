@@ -503,5 +503,10 @@ describe('Phase 4 Sharing client + UI (SEC-03, SEC-08, I5)', () => {
     fireEvent.click(confirmBtn);
 
     await waitFor(() => expect(screen.getByText('Revoked')).toBeInTheDocument());
+
+    // App Consent lives under Sharing as a tab (standalone /consent removed).
+    fireEvent.click(screen.getByRole('tab', { name: 'App Consent' }));
+    expect(screen.getByText('Application Consent')).toBeInTheDocument();
+    expect(screen.getByText('Pending requests')).toBeInTheDocument();
   });
 });

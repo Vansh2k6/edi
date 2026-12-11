@@ -270,18 +270,20 @@ Design notes:
 
 One column of stacked cards; risk is the visual anchor. Download shows the decrypt pipeline briefly — proof the work happens locally.
 
-### 11. Sharing (create modal + outgoing list)
+### 11. Sharing & Consent (`/sharing`)
 
-Purpose: Item-level share links the user controls.
+Purpose: Item-level share links and application consent grants the user controls in one place.
 
 Content:
 
-- Create modal: multi-select files, expiry (1h / 24h / 7d / custom), permission (Read / Download, labeled "advisory — not technically enforced")
-- Outgoing shares list: recipient entry point, expiry, access count, status, Revoke
+- Tabs: **Link Shares** (default) and **App Consent**
+- Link Shares — Create modal: multi-select files, expiry (1h / 24h / 7d / custom), permission (Read / Download, labeled "advisory — not technically enforced")
+- Link Shares — Outgoing shares list: recipient entry point, expiry, access count, status, Revoke
+- App Consent (Phase 8): pending app requests (application, purpose, requested categories/items, requested duration → Approve / Deny), active grants table (application, items, permission, granted, expiry, status, Revoke), tabs Active / Expired / Revoked, and consent history timeline
 
 Design notes:
 
-After creation, the link is shown once in a copyable mono block with a note that the key lives in the link itself. Revoke is instant and labeled as such.
+After link creation, the link is shown once in a copyable mono block with a note that the key lives in the link itself. Revoke is instant and labeled as such. App consent approvals show a brief honest crypto state ("Preparing keys…") since DEKs are re-wrapped client-side, reading as a contract (scope, purpose, deadline, one-click way out).
 
 ### 12. Public Share Recipient (`/share/{id}`)
 
@@ -297,19 +299,9 @@ Design notes:
 
 Calm, minimal, trustworthy. The URL fragment key is read then immediately stripped from the address bar; the design never displays the key. All three failure states look identical — the banner is neutral, never accusatory.
 
-### 13. Consent — App Access (`/consent`)
+### 13. Consent — Consolidated under Sharing (`/sharing`)
 
-Purpose: The user's consent inbox and grant ledger.
-
-Content:
-
-- Pending app requests: application, purpose, requested categories/items, requested duration → Approve / Deny
-- Active grants table: application, items, permission, granted, expiry, status, Revoke
-- Tabs: Active / Expired / Revoked; full consent history timeline
-
-Design notes:
-
-Approval includes a brief honest crypto state ("Preparing keys…") since DEKs are re-wrapped client-side. Every grant reads as a contract: scope, purpose, deadline, and a one-click way out.
+*(The standalone `/consent` page was removed and consolidated into the **App Consent** tab of `/sharing`; `/consent` redirects to `/sharing`.)*
 
 ### 14. Risk Dashboard (`/risk`)
 
@@ -476,8 +468,7 @@ App (sidebar):
 
 - Dashboard (Vault)
 - Files
-- Sharing
-- Consent
+- Sharing (Link Shares & App Consent)
 - Risk
 - Audit
 - Alerts

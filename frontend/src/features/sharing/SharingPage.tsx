@@ -32,6 +32,7 @@ function formatDateTime(iso: string): string {
 }
 
 export function SharingPage() {
+  const [tab, setTab] = useState<'links' | 'consent'>('links');
   const [shares, setShares] = useState<ShareSummary[]>([]);
   const [files, setFiles] = useState<ShareableFile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -114,142 +115,173 @@ export function SharingPage() {
     <div className="sharing-page">
       <header className="sharing-head">
         <div>
-          <h1 className="page-title">Sharing</h1>
+          <h1 className="page-title">Sharing &amp; Consent</h1>
           <p className="page-sub">
             {unlocked
-              ? 'Item-level share links. The Share Key lives only in the URL fragment and never reaches the server.'
+              ? 'Item-level share links and application consent grants. Keys are re-wrapped locally and never reach the server.'
               : 'Vault locked. Unlock on login to create new links; you can still inspect and revoke existing shares.'}
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={!unlocked || files.length === 0}
-          title={
-            !unlocked
-              ? 'Unlock the vault to create a share link'
-              : files.length === 0
-                ? 'Upload an encrypted file first'
-                : 'Create a new share link'
-          }
-          onClick={() => setCreateOpen(true)}
-        >
-          Create share link
-        </button>
+        {tab === 'links' && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!unlocked || files.length === 0}
+            title={
+              !unlocked
+                ? 'Unlock the vault to create a share link'
+                : files.length === 0
+                  ? 'Upload an encrypted file first'
+                  : 'Create a new share link'
+            }
+            onClick={() => setCreateOpen(true)}
+          >
+            Create share link
+          </button>
+        )}
       </header>
 
-      {error && (
-        <div className="files-error" role="alert">
-          {error}
-        </div>
-      )}
+      <div className="files-toolbar" role="tablist" aria-label="Sharing sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'links'}
+          className={`chip-btn ${tab === 'links' ? 'chip-btn-active' : ''}`}
+          onClick={() => setTab('links')}
+        >
+          Link Shares
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'consent'}
+          className={`chip-btn ${tab === 'consent' ? 'chip-btn-active' : ''}`}
+          onClick={() => setTab('consent')}
+        >
+          App Consent
+        </button>
+      </div>
 
-      {loading ? (
-        <div className="files-empty">Loading…</div>
-      ) : shares.length === 0 ? (
-        <div className="files-empty">
-          <p className="files-empty-title">No share links yet</p>
-          <p className="page-sub">
-            Share specific encrypted files via expiring, revocable links. Only someone with the link
-            fragment can decrypt them.
-          </p>
-        </div>
+      {tab === 'consent' ? (
+        <AppConsentSection />
       ) : (
-        <div className="card sharing-card">
-          <table className="sharing-table">
-            <thead>
-              <tr>
-                <th>Share</th>
-                <th>Items</th>
-                <th>Permission</th>
-                <th>Accesses</th>
-                <th>Expires</th>
-                <th>Status</th>
-                <th aria-label="actions" />
-              </tr>
-            </thead>
-            <tbody>
-              {shares.map((s) => {
-                const memUrl = getInMemoryShareUrl(s.share_id);
-                const detail = expanded[s.share_id];
-                return (
-                  <Fragment key={s.share_id}>
-                    <tr>
-                      <td>
-                        <div className="mono">{s.share_id}</div>
-                        <div className="sharing-subnote">Created {formatDateTime(s.created_at)}</div>
-                      </td>
-                      <td className="tnum">
-                        {s.item_count} {s.item_count === 1 ? 'file' : 'files'}
-                      </td>
-                      <td>
-                        <span>{s.permission_type}</span>
-                        <div className="sharing-subnote">advisory</div>
-                      </td>
-                      <td className="tnum">{s.access_count}</td>
-                      <td className="tnum">{formatDateTime(s.expires_at)}</td>
-                      <td>
-                        <StatusChip status={s.status} />
-                      </td>
-                      <td>
-                        <div className="sharing-row-actions">
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => void toggleDetail(s.share_id)}
-                          >
-                            {detail ? 'Hide' : 'Details'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            disabled={!memUrl || s.status !== 'active'}
-                            title={
-                              memUrl
-                                ? 'Copy link from this session memory'
-                                : 'Key is not in memory — links cannot be reconstructed after reload'
-                            }
-                            onClick={() => void handleCopy(s.share_id)}
-                          >
-                            {copiedId === s.share_id ? 'Copied' : 'Copy link'}
-                          </button>
-                          {s.status === 'active' && (
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-sm"
-                              onClick={() => setRevokeTarget(s)}
-                            >
-                              Revoke
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                    {detail && (
-                      <tr className="sharing-detail-row">
-                        <td colSpan={7}>
-                          <div className="sharing-subnote">
-                            Included items ({detail.items.length})
-                            {!memUrl &&
-                              ' · Share link cannot be reconstructed because the Share Key is only held in memory at creation.'}
-                          </div>
-                          <div className="sharing-detail-list">
-                            {detail.items.map((it) => (
-                              <span key={it.data_id} className="sharing-detail-pill">
-                                <span>{fileNameById.get(it.data_id) ?? '(locked)'}</span>
-                                <span className="mono">{it.data_id}</span>
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {error && (
+            <div className="files-error" role="alert">
+              {error}
+            </div>
+          )}
+
+          {loading ? (
+            <div className="files-empty">Loading…</div>
+          ) : shares.length === 0 ? (
+            <div className="files-empty">
+              <p className="files-empty-title">No share links yet</p>
+              <p className="page-sub">
+                Share specific encrypted files via expiring, revocable links. Only someone with the
+                link fragment can decrypt them.
+              </p>
+            </div>
+          ) : (
+            <div className="card sharing-card">
+              <table className="sharing-table">
+                <thead>
+                  <tr>
+                    <th>Share</th>
+                    <th>Items</th>
+                    <th>Permission</th>
+                    <th>Accesses</th>
+                    <th>Expires</th>
+                    <th>Status</th>
+                    <th aria-label="actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {shares.map((s) => {
+                    const memUrl = getInMemoryShareUrl(s.share_id);
+                    const detail = expanded[s.share_id];
+                    return (
+                      <Fragment key={s.share_id}>
+                        <tr>
+                          <td>
+                            <div className="mono">{s.share_id}</div>
+                            <div className="sharing-subnote">
+                              Created {formatDateTime(s.created_at)}
+                            </div>
+                          </td>
+                          <td className="tnum">
+                            {s.item_count} {s.item_count === 1 ? 'file' : 'files'}
+                          </td>
+                          <td>
+                            <span>{s.permission_type}</span>
+                            <div className="sharing-subnote">advisory</div>
+                          </td>
+                          <td className="tnum">{s.access_count}</td>
+                          <td className="tnum">{formatDateTime(s.expires_at)}</td>
+                          <td>
+                            <StatusChip status={s.status} />
+                          </td>
+                          <td>
+                            <div className="sharing-row-actions">
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => void toggleDetail(s.share_id)}
+                              >
+                                {detail ? 'Hide' : 'Details'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                disabled={!memUrl || s.status !== 'active'}
+                                title={
+                                  memUrl
+                                    ? 'Copy link from this session memory'
+                                    : 'Key is not in memory — links cannot be reconstructed after reload'
+                                }
+                                onClick={() => void handleCopy(s.share_id)}
+                              >
+                                {copiedId === s.share_id ? 'Copied' : 'Copy link'}
+                              </button>
+                              {s.status === 'active' && (
+                                <button
+                                  type="button"
+                                  className="btn btn-danger btn-sm"
+                                  onClick={() => setRevokeTarget(s)}
+                                >
+                                  Revoke
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                        {detail && (
+                          <tr className="sharing-detail-row">
+                            <td colSpan={7}>
+                              <div className="sharing-subnote">
+                                Included items ({detail.items.length})
+                                {!memUrl &&
+                                  ' · Share link cannot be reconstructed because the Share Key is only held in memory at creation.'}
+                              </div>
+                              <div className="sharing-detail-list">
+                                {detail.items.map((it) => (
+                                  <span key={it.data_id} className="sharing-detail-pill">
+                                    <span>{fileNameById.get(it.data_id) ?? '(locked)'}</span>
+                                    <span className="mono">{it.data_id}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
 
       {createOpen && (
@@ -273,6 +305,34 @@ export function SharingPage() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+function AppConsentSection() {
+  return (
+    <div className="sharing-consent-panel">
+      <div className="files-empty">
+        <p className="files-empty-title">Application Consent</p>
+        <p className="page-sub">
+          Registered organisations (banks, hospitals) will submit scoped access requests here
+          (Phase 8). Approving a request re-wraps only the permitted DEKs locally with explicit
+          purpose, expiry, and instant revocation.
+        </p>
+      </div>
+      <div className="card sharing-consent-grid">
+        <div>
+          <h2 className="sharing-consent-title">Pending requests</h2>
+          <p className="sharing-subnote">No pending application requests.</p>
+        </div>
+        <div>
+          <h2 className="sharing-consent-title">Active &amp; past grants</h2>
+          <p className="sharing-subnote">
+            No application grants issued yet. Revoking any grant blocks future app data requests
+            immediately.
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

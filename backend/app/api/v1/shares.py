@@ -25,6 +25,7 @@ from app.core import config
 from app.core.envelope import envelope
 from app.core.errors import ApiError
 from app.core.ratelimit import limiter
+from app.services.risk import rescan_user_files
 from app.store.container import SHARE_ID_RE, blobs, files
 from app.store.container import shares as share_store
 
@@ -132,6 +133,8 @@ def create_share(
         code = "ALREADY_EXISTS" if "duplicate share_id" in str(exc) else "VALIDATION_ERROR"
         raise ApiError(code, str(exc)) from exc
 
+    for it in body.items:
+        rescan_user_files(user_id, data_id=it.data_id)
     return envelope(_owner_view(share, now), 201)
 
 
@@ -162,6 +165,8 @@ def revoke_share(share_id: str, request: Request, user_id: str = Depends(require
     if revoked_at is None:
         revoked_at = _now()
         share_store.revoke(share_id, user_id, revoked_at)
+        for it in share.get("items", []):
+            rescan_user_files(user_id, data_id=it["data_id"])
     return envelope({"share_id": share_id, "revoked": True, "revoked_at": revoked_at})
 
 
