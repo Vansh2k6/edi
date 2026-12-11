@@ -1,9 +1,12 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 
 import Login from './features/auth/Login';
 import Signup from './features/auth/Signup';
 import { useLiveSession } from './features/auth/session';
 import DashboardPage from './features/dashboard/DashboardPage';
+import LivePage from './features/fl/LivePage';
+import NodePage from './features/fl/NodePage';
 import FilesPage from './features/vault/FilesPage';
 import AppShell from './shell/AppShell';
 
@@ -18,6 +21,10 @@ function RequireSignedOut({ children }: { children: React.ReactNode }) {
   if (me) return <Navigate to="/vault" replace />;
   return <>{children}</>;
 }
+
+// Build-time gate: the bench chunk is only referenced when this is "1".
+const BENCH_ENABLED = import.meta.env.VITE_ENABLE_BENCH === '1';
+const KdfBench = BENCH_ENABLED ? lazy(() => import('./features/dev/KdfBench')) : null;
 
 export default function App() {
   return (
@@ -51,6 +58,19 @@ export default function App() {
         <Route path="/admin/users" element={<Placeholder title="Admin Users" />} />
         <Route path="/admin/fl" element={<Placeholder title="Federated Learning" />} />
         <Route path="/admin/audit" element={<Placeholder title="Admin Audit" />} />
+        {/* Public FL screens render bare (AppShell skips chrome and auth gate). */}
+        <Route path="/fl/live" element={<LivePage />} />
+        <Route path="/fl/node" element={<NodePage />} />
+        {BENCH_ENABLED && KdfBench && (
+          <Route
+            path="/dev/kdf-bench"
+            element={
+              <Suspense fallback={<p className="page-sub">Loading benchmark…</p>}>
+                <KdfBench />
+              </Suspense>
+            }
+          />
+        )}
         <Route path="*" element={<Placeholder title="Not Found" />} />
       </Route>
     </Routes>

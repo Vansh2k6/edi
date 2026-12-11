@@ -45,3 +45,11 @@ Category mix, share probabilities, `k`, `p_mis`, `p_long`, `sigma` and row count
 `FL_ARTIFACT_KEY` is read from the environment. If it is unset, `artifact.py` generates an
 ephemeral key and warns (never logs the key). Artifacts then verify only within that process.
 Set `FL_ARTIFACT_KEY` for durable artifacts.
+
+## Phase 0 (groundwork) — 2026-12-11
+
+| # | Date | Decision | Reason | Before → After |
+|---|---|---|---|---|
+| 9 | 2026-12-11 | `backend/requirements.txt` pinned from the working venv (handbook D20). | A clean venv installs the list, 85 backend tests pass, and uvicorn boots. | floating → pinned |
+| 10 | 2026-12-11 | `scripts/run_demo.*` default `VAULT_DB_BACKEND` and `VAULT_BLOB_BACKEND` to `memory`. | A single-machine demo must not depend on a remote DB; the local `.env` can point at an unreachable Supabase. Export either variable to override. | — |
+| 11 | 2026-12-11 | The SPA fallback is a catch-all registered after `/api` and `/health`; it 404s any path under those prefixes and guards path traversal. | Keeps API behaviour identical when `VAULT_SERVE_SPA` is off, and never returns `index.html` for an API path. | — |

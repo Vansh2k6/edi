@@ -365,7 +365,7 @@ def login_mfa(body: LoginMfaIn, request: Request, response: Response):
         refresh_raw,
         httponly=True,
         samesite="strict",
-        secure=False,  # True behind TLS at production swap
+        secure=config.VAULT_COOKIE_SECURE,
         max_age=int(config.REFRESH_TTL.total_seconds()),
         path="/api/v1/auth",
     )

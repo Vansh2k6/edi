@@ -40,6 +40,21 @@ def _load_dotenv() -> None:
 
 _load_dotenv()
 
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    """Read a boolean env flag; accepts 1/true/yes/on (case-insensitive)."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+# --- deployment flags (Phase 0) ---
+# VAULT_COOKIE_SECURE: set the refresh cookie's Secure attribute (HTTPS).
+VAULT_COOKIE_SECURE = _env_bool("VAULT_COOKIE_SECURE", False)
+# VAULT_SERVE_SPA: serve frontend/dist with an SPA fallback on the API port.
+VAULT_SERVE_SPA = _env_bool("VAULT_SERVE_SPA", False)
+
 # --- JWT / auth ---
 # Dev-only default; ≥32 bytes for HMAC-SHA256 (PyJWT recommendation). Set
 # VAULT_JWT_SECRET in any shared environment.
@@ -82,6 +97,8 @@ class _Settings:
     Memory = aiosqlite :memory: by default; Supabase/Postgres via DATABASE_URL."""
 
     database_url = os.environ.get("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+    cookie_secure = VAULT_COOKIE_SECURE
+    serve_spa = VAULT_SERVE_SPA
 
     @property
     def is_memory_db(self) -> bool:

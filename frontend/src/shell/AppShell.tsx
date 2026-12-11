@@ -20,6 +20,12 @@ export default function AppShell() {
   const location = useLocation();
   // Both auth ceremonies render bare for signed-out users.
   const onAuthPage = location.pathname === '/login' || location.pathname === '/signup';
+  // FL public routes are fully bare: no sidebar, no auth redirect.
+  const onBareRoute = location.pathname === '/fl/live' || location.pathname === '/fl/node';
+
+  if (onBareRoute) {
+    return <Outlet />;
+  }
 
   if (loading && !onAuthPage) {
     return (
