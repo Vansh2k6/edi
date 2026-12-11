@@ -89,6 +89,23 @@ export function encodeUpdate(update: UpdateFrame): Uint8Array {
   return bytes;
 }
 
+export type DataEventKind = 'upload' | 'share' | 'revoke' | 'reclassify' | 'delete';
+
+export const DATA_EVENT_KINDS: readonly DataEventKind[] = [
+  'upload',
+  'share',
+  'revoke',
+  'reclassify',
+  'delete',
+];
+
+export function encodeDataEvent(kind: DataEventKind): Uint8Array {
+  if (!DATA_EVENT_KINDS.includes(kind)) throw new FrameError('bad data_event kind');
+  const bytes = canonicalFrameBytes({ type: 'data_event', kind });
+  if (bytes.length > FRAME_LIMIT) throw new FrameError('frame too large');
+  return bytes;
+}
+
 export function encodePingPong(type: 'ping' | 'pong'): Uint8Array {
   return canonicalFrameBytes({ type });
 }

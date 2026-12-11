@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import secrets
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
@@ -24,6 +25,7 @@ from app.core.envelope import envelope
 from app.core.errors import ApiError
 from app.core.ratelimit import limiter
 from app.core.security import decode_token
+from app.services.audit import emit_audit
 from app.services.fl.coordinator import Coordinator
 from app.services.fl.events import Hub
 from app.services.fl.localnode import LocalNode
@@ -37,7 +39,9 @@ from app.services.fl.session import (
     session_id_for_token,
 )
 from app.services.fl.transport import InProcTransport, WebSocketTransport
+from app.services.risk import assess_file_record, collect_share_stats
 from app.store import kv_defaults
+from app.store.container import files as file_store
 from app.store.container import kv
 
 logger = logging.getLogger("vault.fl")
@@ -50,6 +54,12 @@ _local_tasks: dict[str, list[asyncio.Task]] = {}
 
 # 10 join attempts/min per IP (14).
 JOIN_RATE_LIMIT = (10, 60)
+
+# Vault-node endpoints (FL v1.2 Phase D, FL-D35-D41): consent TTL 2 h,
+# 30 rows fetches/min/user, at most 500 rows per response.
+VAULT_CONSENT_TTL_S = 7200
+VAULT_ROWS_RATE_LIMIT = (30, 60)
+VAULT_ROWS_MAX = 500
 
 # Idle close: 60 s with no frame on any FL socket.
 IDLE_TIMEOUT_S = 60.0
@@ -100,6 +110,77 @@ async def _recv_first(ws: WebSocket, timeout: float = 10.0) -> dict[str, Any] | 
 
 
 # ---------------------------------------------------------------- REST
+
+
+def _now_iso() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+@router.post("/vault-consent")
+async def vault_consent(
+    request: Request, user_id: str = Depends(require_user)
+) -> dict[str, Any]:
+    """Record vault-node consent (FL-D36): audit + KV flag, TTL 2 h.
+
+    Payload stores profile + timestamp only -- never a join code, weights
+    or feature rows. Consent gates GET /vault-rows and expires with the KV
+    TTL; the user re-consents on the Learn page.
+    """
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    profile = str(body.get("profile", "")) if isinstance(body, dict) else ""
+    if profile not in PROFILES:
+        raise ApiError("VALIDATION_ERROR", f"Unknown profile: {profile}")
+    at = _now_iso()
+    kv.set(kv_defaults.fl_vault_consent_key(user_id), profile, ttl_s=VAULT_CONSENT_TTL_S)
+    emit_audit(
+        user_id,
+        "fl.vault_node.consent",
+        "fl/vault-node",
+        request=request,
+        payload={"profile": profile, "at": at},
+    )
+    return envelope({"consent": True, "profile": profile, "expires_in_s": VAULT_CONSENT_TTL_S})
+
+
+@router.get("/vault-rows")
+async def vault_rows(user_id: str = Depends(require_user)) -> dict[str, Any]:
+    """Caller's own live feature rows (FL-D36): owner-scoped, consent-gated.
+
+    Returns exactly {rows: [{data_id, x}], count, generated_at} -- no
+    file names, categories, sizes or keys ever leave here. Rows are built
+    by the same assess_file_record the risk API uses, so x is the single
+    truth for both. Rate-limited 30/min/user; at most 500 rows.
+    """
+    if kv.get(kv_defaults.fl_vault_consent_key(user_id)) is None:
+        raise ApiError("FORBIDDEN", "Vault-node consent required")
+    if not limiter.allow(
+        f"fl_vault_rows:{user_id}", VAULT_ROWS_RATE_LIMIT[0], VAULT_ROWS_RATE_LIMIT[1]
+    ):
+        raise ApiError("RATE_LIMITED", "Too many vault-row requests. Try again later.")
+    stats = collect_share_stats(user_id)
+    rows: list[dict[str, Any]] = []
+    for rec in file_store.list_owned(user_id, status="active"):
+        assessed = assess_file_record(rec, stats)
+        rows.append({"data_id": rec["data_id"], "x": assessed["features"]})
+        if len(rows) >= VAULT_ROWS_MAX:
+            break
+    return envelope({"rows": rows, "count": len(rows), "generated_at": _now_iso()})
+
+
+def _vault_node_left(
+    owner_id: str, payload: dict[str, Any], request: Request | None = None
+) -> None:
+    """Audit fl.vault_node.left (user id + counts only, FL-D40 plan 4.4)."""
+    emit_audit(
+        owner_id,
+        "fl.vault_node.left",
+        "fl/vault-node",
+        request=request,
+        payload=payload,
+    )
 
 
 @router.get("/profiles")

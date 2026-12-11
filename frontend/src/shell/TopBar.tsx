@@ -8,12 +8,14 @@ export function TopBar({
   unlocked,
   onLockToggle,
   onSignOut,
+  learningRound,
 }: {
   userName: string;
   email: string;
   unlocked: boolean;
   onLockToggle: () => void;
   onSignOut: () => void;
+  learningRound?: number | null;
 }) {
   const initials = userName
     .split(' ')
@@ -24,6 +26,11 @@ export function TopBar({
   return (
     <header className="topbar">
       <span className="topbar-title">Privacy Vault</span>
+      {learningRound != null && (
+        <span className="chip chip-status" role="status">
+          Learning · round {learningRound}
+        </span>
+      )}
       <div className="topbar-spacer" />
       <button
         type="button"

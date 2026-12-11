@@ -15,6 +15,7 @@ import { syncPipelineToken } from '../auth/unlock';
 import { rescanRisk, type RiskAssessment } from '../risk/api';
 import { CreateShareModal } from '../sharing/CreateShareModal';
 import { DATA_CATEGORIES, type DataCategory } from '../mocks/types';
+import { notifyVaultEvent } from '../fl/vault/notify';
 import { downloadAndDecrypt } from './upload-pipeline';
 import './files.css';
 
@@ -150,6 +151,7 @@ export function FileDetailPage() {
       if (!res.ok || body.status !== 'success') {
         throw new Error(body.error?.message ?? 'Override failed');
       }
+      notifyVaultEvent('reclassify');
       setMsg(`Category updated to ${selectedCat}.`);
       await load();
     } catch (e) {
@@ -189,6 +191,7 @@ export function FileDetailPage() {
         headers,
       });
       if (!res.ok) throw new Error('Delete failed');
+      notifyVaultEvent('delete');
       navigate('/vault/files', { replace: true });
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Delete failed');

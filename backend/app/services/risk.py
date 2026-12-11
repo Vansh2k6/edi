@@ -82,6 +82,58 @@ def classify_risk(score: float) -> str:
     return "critical"
 
 
+def feature_vector(
+    *,
+    category: str,
+    active_shares: int,
+    age_days: float,
+    mismatch_flag: bool,
+    has_long_expiry_share: bool,
+    retention_days: int | None = None,
+) -> list[float]:
+    """Shared 5-feature vector x (FL v1.2 Phase D, FL-D35).
+
+    Order: [category weight, min(shares, 5)/5, min(age/retention, 1.5),
+    mismatch, long expiry]. This one function feeds the risk rule, the
+    demo ML preview and GET /fl/vault-rows, so the stored rule score is
+    always recomputable from x within 1e-6 (share_factor values 0/0.5/1/2
+    all land on the same x[1] buckets 0/0.1/0.2..0.8/1.0).
+    """
+    ret_days = max(1, retention_days or RETENTION_DAYS.get(category, 365))
+    return [
+        float(W_CAT.get(category, W_CAT["Other"])),
+        min(max(0, active_shares), 5) / 5.0,
+        min(1.5, max(0.0, age_days) / ret_days),
+        1.0 if mismatch_flag else 0.0,
+        1.0 if has_long_expiry_share else 0.0,
+    ]
+
+
+def score_from_features(x: list[float]) -> float:
+    """Rule score (0..100, 1dp) recomputed from a feature vector x.
+
+    share_score(bucket) mirrors share_factor: 0->0, 0.2->0.5 (1 share),
+    0.4/0.6/0.8->1.0 (2-4 shares), 1.0->2.0 (5+ shares).
+    """
+    shares = round(x[1] * 5)
+    if shares <= 0:
+        s_active = 0.0
+    elif shares == 1:
+        s_active = 0.5
+    elif shares <= 4:
+        s_active = 1.0
+    else:
+        s_active = 2.0
+    raw = (
+        40.0 * x[0]
+        + 15.0 * s_active
+        + 10.0 * min(1.5, max(0.0, x[2]))
+        + 15.0 * (1.0 if x[3] else 0.0)
+        + 20.0 * (1.0 if x[4] else 0.0)
+    )
+    return round(min(100.0, max(0.0, raw)), 1)
+
+
 def score_rule(
     *,
     category: str,
@@ -92,21 +144,23 @@ def score_rule(
     retention_days: int | None = None,
 ) -> dict:
     """Pure deterministic rule engine implementing ARCHITECTURE §19.1–19.2."""
-    w_cat = W_CAT.get(category, W_CAT["Other"])
-    s_active = share_factor(active_shares)
-    ret_days = max(1, retention_days or RETENTION_DAYS.get(category, 365))
-    a_age = min(1.5, max(0.0, age_days) / ret_days)
-    c_mismatch = 1.0 if mismatch_flag else 0.0
-    r_expiry = 1.0 if has_long_expiry_share else 0.0
-
-    raw = (
-        40.0 * w_cat
-        + 15.0 * s_active
-        + 10.0 * a_age
-        + 15.0 * c_mismatch
-        + 20.0 * r_expiry
+    x = feature_vector(
+        category=category,
+        active_shares=active_shares,
+        age_days=age_days,
+        mismatch_flag=mismatch_flag,
+        has_long_expiry_share=has_long_expiry_share,
+        retention_days=retention_days,
     )
-    score = round(min(100.0, max(0.0, raw)), 1)
+    w_cat, s_active, a_age, c_mismatch, r_expiry = (
+        x[0],
+        share_factor(active_shares),
+        x[2],
+        x[3],
+        x[4],
+    )
+    ret_days = max(1, retention_days or RETENTION_DAYS.get(category, 365))
+    score = score_from_features(x)
     risk_category = classify_risk(score)
     return {
         "rule_score": score,
@@ -133,16 +187,15 @@ def predict_demo_ml_score(
     retention_days: int | None = None,
 ) -> float:
     """Evaluate the demo FL linear preview model on normalized [0, 1] features."""
-    w_cat = W_CAT.get(category, W_CAT["Other"])
-    ret_days = max(1, retention_days or RETENTION_DAYS.get(category, 365))
-    age_norm = min(1.5, max(0.0, age_days) / ret_days) / 1.5
-    features = [
-        w_cat,
-        min(max(0, active_shares), 5) / 5.0,
-        age_norm,
-        1.0 if mismatch_flag else 0.0,
-        1.0 if has_long_expiry_share else 0.0,
-    ]
+    x = feature_vector(
+        category=category,
+        active_shares=active_shares,
+        age_days=age_days,
+        mismatch_flag=mismatch_flag,
+        has_long_expiry_share=has_long_expiry_share,
+        retention_days=retention_days,
+    )
+    features = [x[0], x[1], x[2] / 1.5, x[3], x[4]]
     coef = DEMO_FL_MODEL["coef"]
     pred = sum(c * x for c, x in zip(coef, features, strict=True)) + DEMO_FL_MODEL["intercept"]
     return round(min(100.0, max(0.0, pred * 100.0)), 1)
@@ -213,6 +266,13 @@ def assess_file_record(
         mismatch_flag=mismatch,
         has_long_expiry_share=has_long,
     )
+    features_x = feature_vector(
+        category=category,
+        active_shares=active_shares,
+        age_days=age_days,
+        mismatch_flag=mismatch,
+        has_long_expiry_share=has_long,
+    )
 
     if include_ml_preview:
         ml_score = predict_demo_ml_score(
@@ -250,6 +310,7 @@ def assess_file_record(
         "scoring_mode": scoring_mode,
         "recommendation": rec_text,
         "factors": rule["factors"],
+        "features": features_x,
         "assessed_at": cur.isoformat(),
         "is_demo": False,
     }

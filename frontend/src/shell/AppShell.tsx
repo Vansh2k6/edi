@@ -7,13 +7,32 @@
  *  - The lock indicator reflects the real in-memory KEK holder (I4).
  *  - Sign out calls /auth/logout (blacklists the jti) and clears memory.
  */
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+
+import { getShellChipState, subscribeShellChip } from '../features/fl/vault/notify';
+
+// Vault node provider is a lazy chunk: the FL engine (trainer, generator,
+// protocol) only loads after the user opts in on /vault/learn. The shell
+// chip reads lightweight module state from notify.ts, not React state.
+const VaultNodeProvider = lazy(() => import('../features/fl/vault/VaultNodeProvider'));
 
 import { AmbientBackground } from '../components/AmbientBackground';
 import { useLiveSession } from '../features/auth/session';
 import { Sidebar, MobileTabBar } from './Sidebar';
 import { TopBar } from './TopBar';
 import './shell.css';
+
+function LearningChip() {
+  const [chip, setChip] = useState(getShellChipState);
+  useEffect(() => subscribeShellChip(() => setChip(getShellChipState())), []);
+  if (!chip.connected) return null;
+  return (
+    <span className="chip chip-status" role="status">
+      Learning · round {chip.round ?? '—'}
+    </span>
+  );
+}
 
 export default function AppShell() {
   const { me, unlocked, loading, signOut } = useLiveSession();
@@ -58,9 +77,12 @@ export default function AppShell() {
   return (
     <>
       <AmbientBackground intensity={0.6} />
-      <div className="shell">
+      <Suspense fallback={null}>
+        <VaultNodeProvider>
+          <div className="shell">
         <Sidebar isAdmin={me.role === 'admin'} />
         <div className="main">
+          <LearningChip />
           <TopBar
             userName={me.name || me.email}
             email={me.email}
@@ -74,8 +96,10 @@ export default function AppShell() {
             <Outlet />
           </main>
         </div>
-        <MobileTabBar isAdmin={me.role === 'admin'} />
-      </div>
+            <MobileTabBar isAdmin={me.role === 'admin'} />
+          </div>
+        </VaultNodeProvider>
+      </Suspense>
     </>
   );
 }

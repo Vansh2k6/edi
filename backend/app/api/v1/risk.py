@@ -50,6 +50,15 @@ def _rate(request: Request, user_id: str) -> None:
         raise ApiError("RATE_LIMITED", "Too many requests — slow down")
 
 
+def _public_row(row: dict) -> dict:
+    """Strip internal feature vectors before the row leaves this API.
+
+    `features` (FL v1.2 Phase D) is internal-only: the vault-node endpoint
+    uses it to build live rows; the risk API must never expose it.
+    """
+    return {k: v for k, v in row.items() if k != "features"}
+
+
 def _user_assessments(user_id: str, *, include_ml_preview: bool) -> list[dict]:
     now = datetime.now(UTC)
     share_stats = collect_share_stats(user_id, now)
@@ -63,6 +72,7 @@ def _user_assessments(user_id: str, *, include_ml_preview: bool) -> list[dict]:
         )
         for rec in records
     ]
+    rows = [_public_row(r) for r in rows]
     rows.sort(key=lambda a: a["risk_score"], reverse=True)
     return rows
 
@@ -149,6 +159,7 @@ def risk_score_detail(
         now=now,
         include_ml_preview=include_ml_preview,
     )
+    detail = _public_row(detail)
     detail["model_info"] = DEMO_FL_MODEL if include_ml_preview else None
     return envelope(detail)
 

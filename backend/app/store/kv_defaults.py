@@ -17,6 +17,7 @@ FL_VIEW_KEY = "fl_view:{token}"
 FL_SESSION_KEY = "fl_session:{id}"
 FL_ARTIFACT_KEY = "fl_artifact:{id}"
 FL_LEDGER_KEY = "fl_ledger:{id}"
+FL_VAULT_CONSENT_KEY = "fl_vault_consent:{user_id}"
 
 
 def otp_key(email: str) -> str:
@@ -73,3 +74,7 @@ def fl_artifact_key(session_id: str) -> str:
 
 def fl_ledger_key(session_id: str) -> str:
     return FL_LEDGER_KEY.format(id=session_id)
+
+
+def fl_vault_consent_key(user_id: str) -> str:
+    return FL_VAULT_CONSENT_KEY.format(user_id=user_id)

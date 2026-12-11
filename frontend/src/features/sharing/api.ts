@@ -22,6 +22,7 @@ import {
 } from '../../crypto/share';
 import { decryptFile, decryptFilename, unwrapDek } from '../../crypto/vault-keys';
 import { getAuth } from '../auth/api';
+import { notifyVaultEvent } from '../fl/vault/notify';
 
 const API = '/api/v1/shares';
 
@@ -197,6 +198,7 @@ export async function createShare(input: {
 
   const origin =
     input.origin ?? (typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
+  notifyVaultEvent('share');
   const shareUrl = buildShareUrl(origin, share.share_id, shareKeyB58);
   createdUrls.set(share.share_id, shareUrl);
   return { share, shareUrl };
@@ -237,6 +239,7 @@ export async function revokeShare(
     { method: 'DELETE' },
   );
   createdUrls.delete(shareId);
+  notifyVaultEvent('revoke');
   return res;
 }
 

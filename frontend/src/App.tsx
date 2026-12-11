@@ -22,6 +22,7 @@ import AppShell from './shell/AppShell';
 const LivePage = lazy(() => import('./features/fl/public/LivePage'));
 const NodePage = lazy(() => import('./features/fl/node/NodePage'));
 const HeadConsole = lazy(() => import('./features/fl/head/HeadConsole'));
+const LearnPage = lazy(() => import('./features/fl/vault/LearnPage'));
 
 function flFallback() {
   return <p className="page-sub">Loading…</p>;
@@ -68,6 +69,14 @@ export default function App() {
         <Route path="/vault" element={<DashboardPage />} />
         <Route path="/vault/files" element={<FilesPage />} />
         <Route path="/vault/files/:dataId" element={<FileDetailPage />} />
+        <Route
+          path="/vault/learn"
+          element={
+            <Suspense fallback={flFallback()}>
+              <LearnPage />
+            </Suspense>
+          }
+        />
         <Route path="/sharing" element={<SharingPage />} />
         <Route path="/share/:shareId" element={<RecipientSharePage />} />
         <Route path="/consent" element={<Navigate to="/sharing" replace />} />

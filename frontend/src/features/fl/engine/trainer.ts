@@ -45,6 +45,9 @@ export interface TrainOptions {
   epochs?: number;
   lr?: number;
   batch?: number;
+  /** Per-sample weights (FL v1.2). All-1 (or omitted) must reproduce the
+   *  golden training round exactly; the parity test guards this. */
+  sampleWeight?: readonly number[];
   nextUnit: () => number;
   init?: LinearModel;
   /** Called after each epoch so the caller can yield to the UI thread. */
@@ -67,6 +70,7 @@ export async function trainLocal(
   const lr = options.lr ?? 0.3;
   const batch = options.batch ?? 32;
   const nextUnit = options.nextUnit;
+  const sampleWeight = options.sampleWeight;
   const w = options.init ? [...options.init.w] : [0, 0, 0, 0, 0];
   let b = options.init ? options.init.b : 0;
 
@@ -85,9 +89,11 @@ export async function trainLocal(
       let gradB = 0;
       for (const i of idx) {
         const row = train.x[i] as number[];
+        const sw = sampleWeight ? (sampleWeight[i] as number) : 1;
+        if (sw === 0) continue; // keep denominator m unchanged vs reference
         let pred = b;
         for (let f = 0; f < FEATURE_COUNT; f++) pred += (w[f] as number) * (row[f] as number);
-        const err = pred - (train.y[i] as number);
+        const err = (pred - (train.y[i] as number)) * sw; // scale below applies lr * 2/m
         for (let f = 0; f < FEATURE_COUNT; f++) {
           gradW[f] = (gradW[f] as number) + (row[f] as number) * err;
         }

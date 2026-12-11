@@ -19,6 +19,7 @@ import { fromBase64, sha256HexSafe, toBase64 } from './wire';
 import { ChecksumMismatch } from '../../crypto/errors';
 import { classifyFile } from '../../crypto/classifier';
 import type { DataCategory } from '../mocks/types';
+import { notifyVaultEvent } from '../fl/vault/notify';
 
 const API = '/api/v1';
 
@@ -93,6 +94,7 @@ export async function uploadFile(
   });
   const body = await res.json();
   if (!res.ok) throw new Error(body?.error?.message ?? 'Upload failed');
+  notifyVaultEvent('upload');
   onProgress?.({ phase: 'uploading', percent: 100 });
   // Surface the advisory mismatch (user category vs. classifier guess) for
   // the UI: "You filed this as X — it looks like Y" warning (DESIGN.md).
